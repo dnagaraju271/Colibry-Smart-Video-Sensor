@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""Live camera viewer + scripted walk test for the EdgeGuard board (no internet).
+
+Serves a web page on 0.0.0.0:8000 showing the 160x120 frame the NNPA sees,
+scaled 4x, with the counting line (red) and, in run mode, the detection boxes
+and in/out counts parsed from the UART. The page also runs the walk test:
+big prompts with countdowns; every prompt, UART line and frame is logged to
+walk_sessions/<time>/ for tools/walk_report.py.
+
+Frames come over SPIS with the same SCU_CORE_MSG_0 handshake as
+capture_frames.py (all firmware modes do it, before inference, so the frame
+and the 'F' line that follows it on the UART belong together).
+
+Run in the VM (the FTDI needs root):
+    sudo ~/colibry-flash-env/bin/python tools/live_web.py
+then open http://<VM IP>:8000 . Ctrl+C stops it and lets the board run freely.
+"""
+import argparse
+import io
+import json
+import os
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from capture_frames import (CAMIF_IMG_SIZE_CFG_ADDR, INPUT_START_MADDR_ADDR,  # noqa: E402
+                            MSG_IMAGE_READY_FOR_DL, MSG_NO_STREAMING, MSG_READ_REGISTER,
+                            MSG_WAIT_IMAGE_READY, NNPA_MEM_BASE, descramble_nnpa_image)
+from eg_uart import FrameAssembler, clean_line, parse_line  # noqa: E402
+
+SCALE = 4
+LINE_X = 80          # EG_LINE_POS_PX
+ROOT = Path(__file__).resolve().parents[1]
+
+# Walk test script: (prompt, seconds, kind, expected (in, out) or None).
+# kind: 'empty' = nobody in view, 'walk_lr' / 'walk_rl' = one crossing,
+# 'sit' = one still person, 'leave', 'prep' = transition (reported, not scored).
+# Left/right are as seen on this page's image; the firmware counts a move to
+# the right side (+x) as 'in'.
+def walk_script():
+    s = [("STAND OUT OF VIEW", 20, "empty", (0, 0))]
+    for i in (1, 2, 3):
+        s += [(f"GET READY {i}/3: go to the LEFT side, out of view "
+               "(don't cross the view to get there)", 12, "prep", None),
+              (f"WALK LEFT -> RIGHT NOW ({i}/3)", 12, "walk_lr", (1, 0))]
+    for i in (1, 2, 3):
+        s += [(f"GET READY {i}/3: go to the RIGHT side, out of view "
+               "(don't cross the view to get there)", 12, "prep", None),
+              (f"WALK RIGHT -> LEFT NOW ({i}/3)", 12, "walk_rl", (0, 1))]
+    s += [("GET READY: go to a seat in view", 15, "prep", None),
+          ("SIT IN VIEW, DON'T MOVE", 30, "sit", (0, 0)),
+          ("LEAVE VIEW", 10, "leave", None),
+          ("STAND OUT OF VIEW (final check)", 15, "empty", (0, 0))]
+    return s
+
+
+def own(path: Path):
+    """Give files created under sudo back to the invoking user."""
+    uid, gid = os.environ.get("SUDO_UID"), os.environ.get("SUDO_GID")
+    if uid and gid:
+        try:
+            os.chown(path, int(uid), int(gid))
+        except OSError:
+            pass
+
+
+class State:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.frame = None            # latest np.uint8 (120,160)
+        self.frame_seq = 0
+        self.frame_t = 0.0
+        self.fps = 0.0
+        self.spis_status = "starting"
+        self.uart_status = "starting"
+        self.det = None              # latest board frame dict (F line + boxes)
+        self.det_seq = -1            # frame_seq the detections belong to
+        self.png = b""
+        self.png_seq = -1
+        self.test = None             # dict while a walk test runs
+        self.session = None          # Path of the current session dir
+        self.files = {}
+
+    # ---- session logging ---------------------------------------------------
+    def log(self, name, obj):
+        if self.session is None:
+            return
+        f = self.files.get(name)
+        if f is None:
+            p = self.session / name
+            f = self.files[name] = open(p, "a", buffering=1)
+            own(p)
+        f.write(json.dumps(obj) + "\n")
+
+    def start_session(self):
+        p = ROOT / "walk_sessions" / time.strftime("%Y%m%d_%H%M%S")
+        (p / "frames").mkdir(parents=True, exist_ok=True)
+        for d in (p.parent, p, p / "frames"):
+            own(d)
+        self.close_session()
+        self.session = p
+        return p
+
+    def close_session(self):
+        for f in self.files.values():
+            f.close()
+        self.files = {}
+
+
+S = State()
+STOP = threading.Event()
+
+
+# ---------------------------------------------------------------- SPIS thread
+def spis_loop(args):
+    try:
+        spis_stream(args)
+    except Exception as exc:  # noqa: BLE001  (show it on the page)
+        S.spis_status = f"SPIS error: {type(exc).__name__}: {exc} (run with sudo?)"
+        print(S.spis_status)
+
+
+def spis_stream(args):
+    sys.path.append(str(Path(args.sdk) / "riscv_runtime" / "tools"))
+    from colibry_interfaces.colibry_spis_api import Colibry_spis_api
+    intf = Colibry_spis_api(freq=args.freq, channel=2, p=args.p, api_test=False)
+    msg = intf.SCU_CORE_MSG0_ADDR
+    try:
+        while not STOP.is_set():
+            S.spis_status = "waiting for firmware (register access)"
+            t0 = time.time()
+            while intf.mmap_read(msg) != MSG_READ_REGISTER and not STOP.is_set():
+                intf.mmap_write(msg, MSG_READ_REGISTER)
+                if time.time() - t0 > 5:
+                    S.spis_status = "no answer from firmware: is the board running?"
+                    t0 = time.time()
+            size = intf.mmap_read(CAMIF_IMG_SIZE_CFG_ADDR)
+            w, h = size & 0xFFFF, (size >> 16) & 0xFFFF
+            addr = NNPA_MEM_BASE + intf.mmap_read(INPUT_START_MADDR_ADDR) * 16
+            if (w, h) != (160, 120):
+                S.spis_status = f"unexpected image size {w}x{h}; retrying"
+                time.sleep(1)
+                continue
+            n_words = (w * h + 3) // 4
+            S.spis_status = "streaming"
+            intf.mmap_write(msg, MSG_WAIT_IMAGE_READY)
+            last = time.time()
+            while not STOP.is_set():
+                if intf.mmap_read(msg) != MSG_IMAGE_READY_FOR_DL:
+                    if time.time() - last > 5:     # board rebooted / handshake lost
+                        S.spis_status = "no frame for 5 s: re-syncing"
+                        break
+                    time.sleep(0.002)
+                    continue
+                raw = intf.mmap_readburst(addr, n_words, byte_array=True)
+                intf.mmap_write(msg, MSG_WAIT_IMAGE_READY)
+                now = time.time()
+                img = descramble_nnpa_image(raw, h, w)
+                with S.lock:
+                    S.fps = 0.8 * S.fps + 0.2 / max(now - last, 1e-3) if S.frame_seq else 0.0
+                    S.frame, S.frame_t = img, now
+                    S.frame_seq += 1
+                    seq = S.frame_seq
+                    S.spis_status = "streaming"
+                last = now
+                if S.test is not None and S.session is not None:
+                    p = S.session / "frames" / f"{seq:06d}.png"
+                    Image.fromarray(img, mode="L").save(p)
+                    own(p)
+                    S.log("frames.jsonl", {"t": now, "seq": seq, "mean": round(float(img.mean()), 1)})
+    finally:
+        # Release the firmware: it waits in the handshake while MSG is WAIT/READY.
+        intf.mmap_write(msg, MSG_NO_STREAMING)
+        S.spis_status = "stopped"
+
+
+# ---------------------------------------------------------------- UART thread
+def uart_loop(args):
+    import serial
+    while True:
+        try:
+            ser = serial.Serial(args.uart, 115200, timeout=0.5)
+        except Exception as exc:  # noqa: BLE001
+            S.uart_status = f"cannot open {args.uart}: {exc}"
+            time.sleep(2)
+            continue
+        S.uart_status = "connected (waiting for F lines; run mode only)"
+        asm = FrameAssembler()
+        buf = b""
+        while True:
+            chunk = ser.read(4096)
+            now = time.time()
+            if not chunk:
+                done = asm.flush() if asm.cur and now - asm.cur["t"] > 0.3 else None
+                if done:
+                    publish_det(done)
+                continue
+            buf += chunk
+            *lines, buf = buf.split(b"\n")
+            for raw in lines:
+                line = clean_line(raw)
+                S.log("uart.jsonl", {"t": now, "line": line})
+                p = parse_line(line)
+                if p is None:
+                    continue
+                done = asm.feed(p[0], p[1], now)
+                if done:
+                    publish_det(done)
+                if p[0] == "F":
+                    S.uart_status = "run mode: detections live"
+
+
+def publish_det(det):
+    with S.lock:
+        S.det = det
+        S.det_seq = S.frame_seq          # the frame downloaded just before this F line
+    S.log("dets.jsonl", dict(det, seq=S.det_seq))
+
+
+# ---------------------------------------------------------------- walk test
+def test_loop():
+    steps = walk_script()
+    S.log("phases.jsonl", {"t": time.time(), "event": "test_start",
+                           "script": [[p, d, k, e] for p, d, k, e in steps]})
+    t_start = time.time() + 5
+    S.test = {"index": -1, "prompt": "GET READY: the test starts in", "kind": "prep",
+              "end": t_start, "n": len(steps)}
+    while time.time() < t_start:
+        if S.test is None:
+            return
+        time.sleep(0.05)
+    for i, (prompt, dur, kind, exp) in enumerate(steps):
+        if S.test is None:
+            S.log("phases.jsonl", {"t": time.time(), "event": "test_aborted"})
+            return
+        t0 = time.time()
+        S.test = {"index": i, "prompt": prompt, "kind": kind, "end": t0 + dur, "n": len(steps)}
+        S.log("phases.jsonl", {"t": t0, "event": "phase", "index": i, "prompt": prompt,
+                               "kind": kind, "seconds": dur, "expected": exp})
+        while time.time() < t0 + dur:
+            if S.test is None:
+                break
+            time.sleep(0.05)
+    S.log("phases.jsonl", {"t": time.time(), "event": "test_end"})
+    S.test = {"index": len(steps), "prompt": "TEST DONE - thank you", "kind": "done",
+              "end": time.time(), "n": len(steps)}
+
+
+# ---------------------------------------------------------------- rendering
+try:
+    FONT = ImageFont.truetype("DejaVuSans-Bold.ttf", 18)
+    FONT_S = ImageFont.truetype("DejaVuSans.ttf", 14)
+except OSError:
+    FONT = FONT_S = ImageFont.load_default()
+
+
+def render_png():
+    with S.lock:
+        img, seq, det, det_seq = S.frame, S.frame_seq, S.det, S.det_seq
+        if seq == S.png_seq:
+            return S.png
+    if img is None:
+        return b""
+    big = Image.fromarray(img, mode="L").resize((160 * SCALE, 120 * SCALE), Image.NEAREST).convert("RGB")
+    d = ImageDraw.Draw(big)
+    d.line([(LINE_X * SCALE, 0), (LINE_X * SCALE, 120 * SCALE)], fill=(255, 40, 40), width=3)
+    if det is not None and det_seq >= seq - 1:     # don't draw stale boxes
+        for b in det["boxes"]:
+            r = [b["x0"] * SCALE, b["y0"] * SCALE, b["x1"] * SCALE, b["y1"] * SCALE]
+            d.rectangle(r, outline=(40, 255, 80), width=3)
+            d.text((r[0] + 4, r[1] + 2), f"{b['score']}%", fill=(40, 255, 80), font=FONT_S)
+        txt = f"in {det['in']}   out {det['out']}   visible {det['visible']}"
+        d.rectangle([0, 0, 330, 28], fill=(0, 0, 0))
+        d.text((8, 4), txt, fill=(255, 255, 255), font=FONT)
+    out = io.BytesIO()
+    big.save(out, format="PNG")
+    with S.lock:
+        S.png, S.png_seq = out.getvalue(), seq
+    return S.png
+
+
+def state_json():
+    with S.lock:
+        img = S.frame
+        st = {
+            "seq": S.frame_seq,
+            "time": time.strftime("%H:%M:%S", time.localtime(S.frame_t)) if S.frame_t else "-",
+            "age": round(time.time() - S.frame_t, 1) if S.frame_t else None,
+            "mean": round(float(img.mean()), 1) if img is not None else None,
+            "fps": round(S.fps, 2),
+            "spis": S.spis_status, "uart": S.uart_status,
+            "board_frame": S.det["frame"] if S.det else None,
+            "in": S.det["in"] if S.det else None, "out": S.det["out"] if S.det else None,
+            "visible": S.det["visible"] if S.det else None,
+            "dets": S.det["dets"] if S.det else None,
+            "session": str(S.session.relative_to(ROOT)) if S.session else None,
+        }
+    t = S.test
+    if t is not None:
+        st["test"] = {"index": t["index"], "n": t["n"], "prompt": t["prompt"], "kind": t["kind"],
+                      "remaining": max(0.0, round(t["end"] - time.time(), 1))}
+    return json.dumps(st).encode()
+
+
+PAGE = (Path(__file__).resolve().parent / "live_web.html")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):   # keep the console quiet
+        pass
+
+    def send(self, code, body, ctype):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/":
+            self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+        elif path == "/state.json":
+            self.send(200, state_json(), "application/json")
+        elif path == "/frame.png":
+            png = render_png()
+            self.send(200 if png else 503, png or b"no frame yet", "image/png" if png else "text/plain")
+        else:
+            self.send(404, b"not found", "text/plain")
+
+    def do_POST(self):
+        if self.path == "/start_test":
+            if S.test is None or S.test.get("kind") == "done":
+                p = S.start_session()
+                print(f"Walk test started, logging to {p}")
+                S.test = {"index": -1, "prompt": "starting", "kind": "prep", "end": time.time(), "n": 0}
+                threading.Thread(target=test_loop, daemon=True).start()
+            self.send(200, b"ok", "text/plain")
+        elif self.path == "/stop_test":
+            S.test = None
+            self.send(200, b"ok", "text/plain")
+        else:
+            self.send(404, b"not found", "text/plain")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--sdk", default=str(Path(os.environ.get("SUDO_USER") and f"~{os.environ['SUDO_USER']}"
+                                              or "~").expanduser() / "colibryNPU_SDK"))
+    ap.add_argument("-p", default=None, help="FTDI URL, e.g. ftdi://ftdi:4232hp:5:2/2")
+    ap.add_argument("--freq", type=float, default=10e6, help="SPI clock in Hz")
+    ap.add_argument("--uart", default="/dev/ttyUSB2")
+    ap.add_argument("--no-uart", action="store_true", help="preview only (stream mode)")
+    ap.add_argument("--port", type=int, default=8000)
+    args = ap.parse_args()
+
+    spis = threading.Thread(target=spis_loop, args=(args,), daemon=True)
+    spis.start()
+    if args.no_uart:
+        S.uart_status = "disabled (--no-uart)"
+    else:
+        threading.Thread(target=uart_loop, args=(args,), daemon=True).start()
+    srv = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)
+    print(f"EdgeGuard live viewer on http://0.0.0.0:{args.port}  (Ctrl+C to stop)")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        S.test = None
+        STOP.set()
+        spis.join(timeout=3)     # writes MSG_NO_STREAMING so the board runs freely
+        S.close_session()
+        print("stopped")
+
+
+if __name__ == "__main__":
+    main()

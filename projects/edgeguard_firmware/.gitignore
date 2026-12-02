@@ -8,3 +8,6 @@ build/
 bin/
 board_day_logs/
 test/test_postproc
+
+# Walk-test sessions from tools/live_web.py (frames + logs)
+walk_sessions/
