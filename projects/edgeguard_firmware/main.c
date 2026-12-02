@@ -369,6 +369,16 @@ int main() {
       // Always run the NNPA, even in stream mode: running it consumes the
       // input buffer. Without it the input loader stays full and every
       // following frame overflows (evt_input_loader_ovf).
+#if EG_MODE == EG_MODE_CALIBRATE
+      // Dump the input BEFORE inference (the NNPA may reuse that memory while
+      // it runs) and only once auto-exposure has settled.
+      if (frames_received == EG_CALIB_FRAME) {
+        NNPA_reg->nnpa_control.fields.cpu_mem_access = 1;
+        hex_dump("EG_INPUT", nnpa_input_ptr(),
+                 NNPA_reg->rd_input_size.word * NNPA_NBYTE_PER_MEM_WORD);
+        NNPA_reg->nnpa_control.fields.cpu_mem_access = 0;
+      }
+#endif
       main_state = RUN_INFERENCE;
     }
     else if (main_state == RUN_INFERENCE) {
@@ -384,10 +394,14 @@ int main() {
     }
     else if (main_state == POST_PROC) {
 #if EG_MODE == EG_MODE_CALIBRATE
+      if (frames_received < EG_CALIB_FRAME) {   // let auto-exposure settle
+        colibrySCU->regmap->scu_periph_clk_en.fields.scu_camif_clk_en = 1;
+        colibrySCU->regmap->scu_periph_clk_en.fields.scu_isp_clk_en = 1;
+        main_state = WAIT_IMG_START;
+        continue;
+      }
       NNPA_reg->nnpa_control.fields.cpu_mem_access = 1;
       print_nnpa_info();
-      hex_dump("EG_INPUT", nnpa_input_ptr(),
-               NNPA_reg->rd_input_size.word * NNPA_NBYTE_PER_MEM_WORD);
       hex_dump("EG_OFMAP", nnpa_output_ptr(), EG_OFMAP_DUMP_BYTES);
       printf("EG_CALIBRATION_DONE\n");
       printf_flush();
