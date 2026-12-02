@@ -21,15 +21,34 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# Settings of the current firmware (app_config.h). For a session recorded with
-# the older firmware (no static filter, containment 70) pass
-#   --board static_frames=0,contain=70
-BOARD = dict(score=50, match_iou=20, match_dist=30, min_hits=2, max_missed=3,
-             line=80, hyst=6, min_h=12, contain=55, static_frames=10, static_px=3,
-             max_w=0, size_gate=0)
-# Replay-only experiments (not in the firmware yet): max_w drops boxes wider than
-# max_w px (0 = off); size_gate refuses a track match whose box width or height
-# changes by more than size_gate/10 times (e.g. 20 = 2x; 0 = off).
+# Firmware versions, for --board (what the session was recorded with) and as
+# starting points for --replay:
+#   v0 (0a2c687): no static filter, containment 70
+#   v1 (ea81699): anchor static filter (3 px), containment 55   <- both walk sessions
+#   v2 (current app_config.h): window static filter relative to box size,
+#       containment 40, dead band 15, 2 frames per side, 2x size gate
+COMMON = dict(score=50, match_iou=20, match_dist=30, min_hits=2, max_missed=3,
+              line=80, min_h=12, static_frames=10, static_px=3, static_refuse=0, still_zero_v=0, static_gate=0, jitter_damp=0, max_w=0)
+FIRMWARE = {
+    "v0": dict(COMMON, hyst=6, contain=70, static_frames=0, static_mode=1, static_pct=0,
+               side_confirm=1, size_gate=0),
+    "v1": dict(COMMON, hyst=6, contain=55, static_mode=1, static_pct=0, side_confirm=1, size_gate=0),
+    "v2": dict(COMMON, hyst=15, contain=40, static_mode=2, static_pct=50, static_refuse=0,
+               side_confirm=2, size_gate=20),
+}
+BOARD = FIRMWARE["v2"]
+# Keys: static_mode 1 = anchor (centre within static_px of where it stopped),
+# 2 = window (centre range over the still streak within max(static_px,
+# static_pct % of box width); a static track keeps that tolerance and only
+# accepts detections inside it if static_refuse=1; with 0 it can follow a
+# person who walks out of it, turning dynamic, so that walk is still counted). side_confirm = matched frames needed on a side
+# before it counts as that track's side. size_gate = refuse a track match whose
+# box width or height changes more than size_gate/10 times (20 = 2x, 0 = off).
+# max_w (replay only) drops boxes wider than max_w px.
+# Experiments tried on the two walk sessions and NOT adopted (each lost a real
+# walk): static_refuse=1, still_zero_v=1, static_gate=13/15, jitter_damp=1 -
+# a slow walker close to the camera moves 4-24 px/frame, the same as a shelf's
+# box flicker (16-20 px), so no displacement rule separates them.
 MAX_TRACKS = 16
 
 
@@ -64,6 +83,13 @@ class Track:
     ay: int = 0
     still: int = 0
     is_static: bool = False
+    mnx: int = 0
+    mxx: int = 0
+    mny: int = 0
+    mxy: int = 0
+    tol: int = 0
+    cand: int = 0
+    cand_n: int = 0
 
     def set_box(self, b):
         self.box = b
@@ -88,17 +114,56 @@ class Tracker:
             return 1
         return 0
 
+    def static_refuses(self, t, dcx, dcy):
+        """A static track only takes detections inside its tolerance (v2)."""
+        return (self.p["static_mode"] == 2 and self.p.get("static_refuse", 0) and t.is_static and
+                (abs(dcx - t.ax) > t.tol or abs(dcy - t.ay) > t.tol))
+
+    def update_static(self, t, w):
+        p = self.p
+        if not p["static_frames"]:
+            return
+        if p["static_mode"] == 1:
+            if abs(t.cx - t.ax) > p["static_px"] or abs(t.cy - t.ay) > p["static_px"]:
+                t.ax, t.ay, t.still, t.is_static = t.cx, t.cy, 0, False
+            else:
+                t.still = min(t.still + 1, 255)
+                t.is_static = t.is_static or t.still >= p["static_frames"]
+            return
+        tol = max(p["static_px"], p["static_pct"] * w // 100)
+        if t.is_static:
+            if abs(t.cx - t.ax) <= t.tol and abs(t.cy - t.ay) <= t.tol:
+                return
+            t.is_static = False
+        nx0, nx1 = min(t.mnx, t.cx), max(t.mxx, t.cx)
+        ny0, ny1 = min(t.mny, t.cy), max(t.mxy, t.cy)
+        if nx1 - nx0 <= tol and ny1 - ny0 <= tol:
+            t.mnx, t.mxx, t.mny, t.mxy = nx0, nx1, ny0, ny1
+            t.still = min(t.still + 1, 255)
+            if t.still >= p["static_frames"]:
+                t.is_static = True
+                t.ax, t.ay = cdiv(nx0 + nx1, 2), cdiv(ny0 + ny1, 2)
+                t.tol = tol
+        else:
+            t.mnx = t.mxx = t.cx
+            t.mny = t.mxy = t.cy
+            t.still = 0
+
     def size_jump(self, t, db):
         g = self.p["size_gate"]
+        if t.is_static and self.p.get("static_gate"):
+            g = self.p["static_gate"]     # a static object only takes a box of its own size
         if not g:
             return False
         tw, th = max(t.box[2] - t.box[0], 1), max(t.box[3] - t.box[1], 1)
         dw, dh = max(db[2] - db[0], 1), max(db[3] - db[1], 1)
-        return max(tw / dw, dw / tw, th / dh, dh / th) * 10 > g
+        return tw * 10 > g * dw or dw * 10 > g * tw or th * 10 > g * dh or dh * 10 > g * th
 
     def predict(self, t):
         steps = t.missed + 1
         dx, dy = t.vx * steps, t.vy * steps
+        if self.p.get("still_zero_v") and (t.is_static or t.still >= self.p["still_zero_v"]):
+            dx = dy = 0          # jittering in place: its 'velocity' is just box flicker
         b = t.box
         return t.cx + dx, t.cy + dy, (b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy)
 
@@ -115,7 +180,7 @@ class Tracker:
             for ti, t in enumerate(self.tracks):
                 if t is None or trk_used[ti]:
                     continue
-                if self.size_jump(t, db):
+                if self.size_jump(t, db) or self.static_refuses(t, dcx, dcy):
                     continue
                 _, _, pbox = self.predict(t)
                 iou = iou_pct(db, pbox)
@@ -125,7 +190,7 @@ class Tracker:
                 for ti, t in enumerate(self.tracks):
                     if t is None or trk_used[ti]:
                         continue
-                    if self.size_jump(t, db):
+                    if self.size_jump(t, db) or self.static_refuses(t, dcx, dcy):
                         continue
                     px, py, _ = self.predict(t)
                     d2 = (dcx - px) ** 2 + (dcy - py) ** 2
@@ -136,7 +201,10 @@ class Tracker:
                 steps = t.missed + 1
                 mvx, mvy = cdiv(dcx - t.cx, steps), cdiv(dcy - t.cy, steps)
                 trk_used[best] = det_used[d] = True
-                if t.hits <= 1:
+                jtol = max(p["static_px"], p["static_pct"] * (db[2] - db[0]) // 100)
+                if p.get("jitter_damp") and abs(mvx) <= jtol and abs(mvy) <= jtol:
+                    t.vx, t.vy = cdiv(t.vx, 2), cdiv(t.vy, 2)   # box jitter, not motion: decay
+                elif t.hits <= 1:
                     t.vx, t.vy = mvx, mvy
                 else:
                     t.vx, t.vy = cdiv(t.vx + mvx, 2), cdiv(t.vy + mvy, 2)
@@ -145,14 +213,14 @@ class Tracker:
                 self.history.setdefault(t.id, []).append((self.frame, t.cx, t.cy, db[2] - db[0], db[3] - db[1]))
                 t.hits = min(t.hits + 1, 255)
                 t.missed = 0
-                if p["static_frames"]:
-                    if abs(t.cx - t.ax) > p["static_px"] or abs(t.cy - t.ay) > p["static_px"]:
-                        t.ax, t.ay, t.still, t.is_static = t.cx, t.cy, 0, False
-                    else:
-                        t.still = min(t.still + 1, 255)
-                        t.is_static = t.is_static or t.still >= p["static_frames"]
+                self.update_static(t, db[2] - db[0])
                 s = self.side_of(t.cx)
                 if s != 0:
+                    if s == t.cand:
+                        t.cand_n = min(t.cand_n + 1, 255)
+                    else:
+                        t.cand, t.cand_n = s, 1
+                if s != 0 and t.cand_n >= p["side_confirm"]:
                     if t.side == 0:
                         t.side = s
                     elif s != t.side and t.hits >= p["min_hits"]:
@@ -181,7 +249,11 @@ class Tracker:
                     t.set_box(db)
                     self.history.setdefault(t.id, []).append((self.frame, t.cx, t.cy, db[2] - db[0], db[3] - db[1]))
                     t.ax, t.ay = t.cx, t.cy
-                    t.side = self.side_of(t.cx)
+                    t.mnx = t.mxx = t.cx
+                    t.mny = t.mxy = t.cy
+                    s = self.side_of(t.cx)
+                    t.cand, t.cand_n = s, 1 if s else 0
+                    t.side = s if p["side_confirm"] <= 1 else 0
                     self.tracks[ti] = t
                     break
         self.count_in += cin
@@ -259,8 +331,12 @@ def replay(frames, p, tracker=None):
 
 
 def parse_spec(spec, base):
+    """'k=v,...' changed from base; a leading firmware name ('v1,...') starts from that version."""
     p = dict(base)
     for kv in filter(None, spec.split(",")):
+        if kv in FIRMWARE:
+            p = dict(FIRMWARE[kv])
+            continue
         k, v = kv.split("=")
         if k not in p:
             sys.exit(f"unknown key {k}; use one of {', '.join(p)}")
@@ -331,12 +407,18 @@ def main():
     ap.add_argument("--replay", action="append", default=[],
                     help="k=v,... settings to replay, changed from --board (keys: " + ", ".join(BOARD) + "); repeatable")
     ap.add_argument("--events", action="store_true", help="list every crossing with its track")
-    ap.add_argument("--board", default="", help="k=v,... settings the session was recorded with, "
-                    "changed from the current firmware (default: current app_config.h)")
+    ap.add_argument("--board", default="", help="firmware the session was recorded with: v0, v1, v2 "
+                    "(+ ',k=v' changes); default: current app_config.h (v2)")
+    ap.add_argument("--mirror", action="store_true",
+                    help="swap expected in/out: the walker's left/right was mirrored relative to the image")
     args = ap.parse_args()
     board = parse_spec(args.board, BOARD)
 
     phases, frames = load(args.session)
+    if args.mirror:
+        for ph in phases:
+            if ph.get("expected"):
+                ph["expected"] = ph["expected"][::-1]
     frames.sort(key=lambda f: f["t"])
     incomplete = sum(1 for f in frames if not f.get("complete", True))
     print(f"{args.session}: {len(frames)} board frames in the log, {incomplete} with a lost box line")

@@ -29,6 +29,10 @@ enum app_messages {MSG_NO_STREAMING = 0,
                    MSG_WAIT_IMAGE_READY = 5,
                    MSG_IMAGE_READY_FOR_DL = 10};
 
+/* SCU_CORE_MSG_1: commands from the PC over SPIS (tools/live_web.py). The
+ * firmware clears the register after acting on it. */
+#define EG_CMD_RESET_COUNTS  0xEC0DE001u
+
 extern const int __sram_user_start;
 extern const int __sram_buffer_size;
 const int sram_buffers_size = (int)&__sram_buffer_size;
@@ -139,6 +143,11 @@ static void __attribute__((unused)) postprocess_and_report(void) {
   static uint8_t led_on = 0;
   uint8_t crossed, i;
 
+  if (colibrySCU->regmap->scu_core_msg_1.word == EG_CMD_RESET_COUNTS) {
+    eg_reset_counts(&eg);
+    colibrySCU->regmap->scu_core_msg_1.word = 0;
+    printf("EG_COUNTS_RESET\n");
+  }
   NNPA_reg->nnpa_control.fields.cpu_mem_access = 1;
   crossed = eg_process_frame(&eg, nnpa_output_ptr());
 
@@ -197,6 +206,7 @@ int main() {
   colibryBoard.global_init(board_init_cfg);
 
   colibrySCU->regmap->scu_core_msg_0.word = MSG_NO_STREAMING;
+  colibrySCU->regmap->scu_core_msg_1.word = 0;
 
   // nRF: disable its low-frequency clock output (saves power)
   colibryBoard.spim0_tx_buff[0] = APP_SPI_LFCLK_DIS_OPCODE;
@@ -222,8 +232,11 @@ int main() {
   cfg.match_max_dist_px = EG_MATCH_MAX_DIST_PX;
   cfg.min_hits = EG_MIN_HITS;
   cfg.max_missed = EG_MAX_MISSED;
+  cfg.size_gate_x10 = EG_SIZE_GATE_X10;
   cfg.static_frames = EG_STATIC_FRAMES;
   cfg.static_move_px = EG_STATIC_MOVE_PX;
+  cfg.static_pct = EG_STATIC_PCT;
+  cfg.side_confirm = EG_SIDE_CONFIRM_FRAMES;
   cfg.line_orient = EG_LINE_ORIENT;
   cfg.line_pos_px = EG_LINE_POS_PX;
   cfg.line_hysteresis_px = EG_LINE_HYSTERESIS_PX;

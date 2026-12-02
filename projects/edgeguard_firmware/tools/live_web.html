@@ -13,6 +13,10 @@
   main { max-width:1180px; margin:0 auto; display:grid; gap:16px;
          grid-template-columns: minmax(0,640px) minmax(260px,1fr); }
   @media (max-width: 960px) { main { grid-template-columns:1fr; } }
+  .pausebar { display:none; margin:0 0 8px; padding:10px 14px; border-radius:8px; background:#5a3a06;
+              color:#ffd28a; font-weight:700; font-size:18px; }
+  .pausebar.on { display:block; }
+  .pausebar small { display:block; font-weight:500; font-size:13px; color:#f1c27d; }
   .view { position:relative; width:100%; aspect-ratio:4/3; background:#000; border-radius:8px; overflow:hidden; }
   .view img { width:100%; height:100%; display:block; image-rendering:pixelated; }
   .stale { position:absolute; inset:0; display:none; align-items:center; justify-content:center;
@@ -55,6 +59,7 @@
   </section>
 
   <div>
+    <div class="pausebar" id="pausebar">IMAGE PAUSED<small id="pausesub"></small></div>
     <div class="view">
       <img id="frame" alt="live camera frame">
       <div class="stale" id="stale">No frame yet</div>
@@ -64,10 +69,16 @@
   </div>
 
   <div style="display:grid; gap:16px; align-content:start">
-    <div class="panel counts">
-      <div><small>in</small><span id="cin">–</span></div>
-      <div><small>out</small><span id="cout">–</span></div>
-      <div><small>visible</small><span id="cvis">–</span></div>
+    <div class="panel">
+      <div class="counts">
+        <div><small>in</small><span id="cin">–</span></div>
+        <div><small>out</small><span id="cout">–</span></div>
+        <div><small>visible</small><span id="cvis">–</span></div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="ghost" id="reset">Reset counts</button>
+        <span class="note" id="resetnote">Every walk test also starts from 0.</span>
+      </div>
     </div>
     <div class="panel">
       <dl class="stats">
@@ -149,6 +160,13 @@ async function tick() {
     $("mean").textContent = st.mean ?? "–";
     $("fps").textContent = st.streaming ? (st.fps ? st.fps + " fps" : "–") : "paused";
     $("bfps").textContent = st.board_fps ? st.board_fps + " fps" : "– (needs run mode)";
+    const paused = !st.streaming && st.seq > 0;
+    $("pausebar").classList.toggle("on", paused);
+    $("pausesub").textContent = "Last frame " + (st.age ?? "–") + " s old. Boxes and counts are live (orange); the picture is not. " +
+      (st.next_snap !== null ? (st.test && st.test.kind.startsWith("walk") ? "No snapshot during WALK phases." :
+        "Next snapshot in " + Math.ceil(st.next_snap) + " s.") : "Press Live to stream (slows the board to ~0.65 fps).");
+    $("resetnote").textContent = st.reset_pending ? "Sending reset…" :
+      (st.reset_seen ? "Board reset its counts at " + st.reset_seen + "." : "Every walk test also starts from 0.");
     $("live").classList.toggle("sel", st.stream_on); $("pause").classList.toggle("sel", !st.stream_on);
     $("recbar").classList.toggle("on", !!st.record);
     $("rectxt").textContent = st.record === "person" ? "Recording PERSON frames" :
@@ -189,6 +207,7 @@ $("start").onclick = () => {
   fetch("/start_test", {method: "POST"});
 };
 $("stop").onclick = () => fetch("/stop_test", {method: "POST"});
+$("reset").onclick = () => fetch("/reset_counts", {method: "POST"});
 $("live").onclick = () => fetch("/preview/on", {method: "POST"});
 $("pause").onclick = () => fetch("/preview/off", {method: "POST"});
 $("recP").onclick = () => fetch("/record/person", {method: "POST"});

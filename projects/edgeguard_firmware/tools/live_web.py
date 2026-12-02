@@ -14,7 +14,12 @@ and the 'F' line that follows it on the UART belong together).
 Downloading a frame over SPIS takes ~1.5 s and the firmware waits for it, so
 while the preview streams the board runs at ~0.65 fps instead of 2 fps. The
 walk test therefore pauses the image stream (UART boxes only, board at full
-speed); the Live/Pause buttons do the same by hand.
+speed) and takes one snapshot every --test-snapshot-s seconds outside the WALK
+phases (each costs the board ~1.5 s); the Live/Pause buttons do the same by hand.
+
+"Reset counts" (and every walk-test start) writes EG_CMD_RESET_COUNTS to
+SCU_CORE_MSG_1 over SPIS; the run firmware zeroes in/out on its next frame
+and prints EG_COUNTS_RESET.
 
 Dataset recording ("Record person frames" / "Record empty / no-person frames")
 saves each streamed frame to dataset/board_cam/{person,negative}/ with a .json
@@ -49,6 +54,8 @@ LINE_X = 80          # EG_LINE_POS_PX
 ROOT = Path(__file__).resolve().parents[1]
 DATASET = ROOT / "dataset" / "board_cam"
 CLASSES = ("person", "negative")
+SCU_CORE_MSG1_OFFSET = 4             # SCU_CORE_MSG_1 = SCU_CORE_MSG_0 + 4
+EG_CMD_RESET_COUNTS = 0xEC0DE001     # must match main.c
 
 # Walk test script: (prompt, seconds, kind, expected (in, out) or None).
 # kind: 'empty' = nobody in view, 'walk_lr' / 'walk_rl' = one crossing,
@@ -122,10 +129,23 @@ class State:
         self.rec_skipped = 0
         self.rec_last = {}           # class -> last saved frame (dedupe)
         self.rec_pending = {}        # frame seq -> png path awaiting its boxes
+        self.cmd_reset = False       # send EG_CMD_RESET_COUNTS on the SPIS thread
+        self.reset_seen_t = 0.0      # time the board confirmed (EG_COUNTS_RESET)
+        self.snap_every = 10.0       # walk test: one snapshot every N s (0 = none)
+        self.last_snap = 0.0
+
+    def test_running(self):
+        return self.test is not None and self.test.get("kind") != "done"
 
     def want_stream(self):
-        test_running = self.test is not None and self.test.get("kind") != "done"
-        return self.stream_on and not test_running
+        return self.stream_on and not self.test_running()
+
+    def snapshot_due(self):
+        """Walk test: one frame every snap_every s, never during a WALK phase."""
+        return (self.test_running() and self.snap_every > 0
+                and not self.test.get("kind", "").startswith("walk")
+                and self.test.get("end", 0) - time.time() > 2.5    # download must end before the
+                and time.time() - self.last_snap >= self.snap_every)  # next (maybe WALK) phase
 
     # ---- session logging ---------------------------------------------------
     def log(self, name, obj):
@@ -189,7 +209,15 @@ def spis_stream(args):
             S.streaming = False
             last = time.time()
             while not STOP.is_set():
-                if not S.want_stream():
+                if S.cmd_reset:
+                    intf.mmap_write(msg + SCU_CORE_MSG1_OFFSET, EG_CMD_RESET_COUNTS)
+                    S.cmd_reset = False
+                    S.log("phases.jsonl", {"t": time.time(), "event": "counts_reset_sent"})
+                walking = S.test_running() and S.test.get("kind", "").startswith("walk")
+                # a pending snapshot is cancelled when a WALK phase starts
+                snapshot = not S.want_stream() and not walking and (
+                    S.snapshot_due() or (S.streaming and S.test_running()))
+                if not S.want_stream() and not snapshot:
                     if S.streaming:            # releases the firmware if it is waiting
                         intf.mmap_write(msg, MSG_NO_STREAMING)
                         S.streaming = False
@@ -209,7 +237,12 @@ def spis_stream(args):
                     time.sleep(0.002)
                     continue
                 raw = intf.mmap_readburst(addr, n_words, byte_array=True)
-                intf.mmap_write(msg, MSG_WAIT_IMAGE_READY)
+                if snapshot:                   # one frame only, then let the board run
+                    intf.mmap_write(msg, MSG_NO_STREAMING)
+                    S.streaming = False
+                    S.last_snap = time.time()
+                else:
+                    intf.mmap_write(msg, MSG_WAIT_IMAGE_READY)
                 now = time.time()
                 img = descramble_nnpa_image(raw, h, w)
                 with S.lock:
@@ -217,7 +250,7 @@ def spis_stream(args):
                     S.frame, S.frame_t = img, now
                     S.frame_seq += 1
                     seq = S.frame_seq
-                    S.spis_status = "streaming"
+                    S.spis_status = "snapshot" if snapshot else "streaming"
                 last = now
                 if S.record:
                     record_frame(S.record, img, seq, now, args.min_change)
@@ -253,6 +286,8 @@ def uart_loop(args):
             for raw in lines:
                 line = clean_line(raw)
                 S.log("uart.jsonl", {"t": now, "line": line})
+                if "COUNTS_RESET" in line:
+                    S.reset_seen_t = now
                 p = parse_line(line)
                 if p is None:
                     continue
@@ -352,15 +387,16 @@ def render_png():
     d = ImageDraw.Draw(big)
     d.line([(LINE_X * SCALE, 0), (LINE_X * SCALE, 120 * SCALE)], fill=(255, 40, 40), width=3)
     if paused:
-        d.rectangle([0, 120 * SCALE - 28, 640, 120 * SCALE], fill=(0, 0, 0))
-        d.text((8, 120 * SCALE - 24), "image paused (board at full speed) - boxes are live",
-               fill=(255, 200, 60), font=FONT_S)
+        d.rectangle([0, 120 * SCALE - 30, 640, 120 * SCALE], fill=(0, 0, 0))
+        d.text((8, 120 * SCALE - 26), "IMAGE PAUSED - orange boxes are LIVE, drawn on this OLD image",
+               fill=(255, 170, 40), font=FONT)
     # Streaming: only boxes that belong to this frame. Paused: the latest boxes.
     if det is not None and (paused or det_seq >= seq - 1):
         for b in det["boxes"]:
             r = [b["x0"] * SCALE, b["y0"] * SCALE, b["x1"] * SCALE, b["y1"] * SCALE]
-            d.rectangle(r, outline=(40, 255, 80), width=3)
-            d.text((r[0] + 4, r[1] + 2), f"{b['score']}%", fill=(40, 255, 80), font=FONT_S)
+            col = (255, 150, 30) if paused else (40, 255, 80)   # orange: not this image's boxes
+            d.rectangle(r, outline=col, width=3)
+            d.text((r[0] + 4, r[1] + 2), f"{b['score']}%", fill=col, font=FONT_S)
         txt = f"in {det['in']}   out {det['out']}   visible {det['visible']}"
         d.rectangle([0, 0, 330, 28], fill=(0, 0, 0))
         d.text((8, 4), txt, fill=(255, 255, 255), font=FONT)
@@ -384,6 +420,12 @@ def state_json():
             "stream_on": S.stream_on, "streaming": S.streaming,
             "record": S.record, "rec_total": S.rec_total, "rec_run": S.rec_run,
             "rec_skipped": S.rec_skipped, "dataset": str(DATASET.relative_to(ROOT)),
+            "snap_every": S.snap_every,
+            "next_snap": (max(0.0, round(S.last_snap + S.snap_every - time.time(), 1))
+                          if S.test_running() and S.snap_every else None),
+            "reset_seen": (time.strftime("%H:%M:%S", time.localtime(S.reset_seen_t))
+                           if S.reset_seen_t else None),
+            "reset_pending": S.cmd_reset,
             "spis": S.spis_status, "uart": S.uart_status,
             "board_frame": S.det["frame"] if S.det else None,
             "in": S.det["in"] if S.det else None, "out": S.det["out"] if S.det else None,
@@ -430,11 +472,16 @@ class Handler(BaseHTTPRequestHandler):
             if S.test is None or S.test.get("kind") == "done":
                 p = S.start_session()
                 print(f"Walk test started, logging to {p}")
+                S.cmd_reset = True           # every test starts from in 0 / out 0
+                S.last_snap = 0.0            # first snapshot right away
                 S.test = {"index": -1, "prompt": "starting", "kind": "prep", "end": time.time(), "n": 0}
                 threading.Thread(target=test_loop, daemon=True).start()
             self.send(200, b"ok", "text/plain")
         elif self.path == "/stop_test":
             S.test = None
+            self.send(200, b"ok", "text/plain")
+        elif self.path == "/reset_counts":
+            S.cmd_reset = True
             self.send(200, b"ok", "text/plain")
         elif self.path.startswith("/preview/"):
             S.stream_on = self.path.endswith("/on")
@@ -461,7 +508,10 @@ def main():
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--min-change", type=float, default=2.0,
                     help="recording: skip a frame whose mean |difference| to the last saved one is below this")
+    ap.add_argument("--test-snapshot-s", type=float, default=10.0,
+                    help="walk test: one image every N s outside WALK phases (0 = none)")
     args = ap.parse_args()
+    S.snap_every = args.test_snapshot_s
 
     spis = threading.Thread(target=spis_loop, args=(args,), daemon=True)
     spis.start()

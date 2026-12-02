@@ -37,11 +37,14 @@ void eg_default_config(eg_config_t *cfg) {
   cfg->match_max_dist_px  = 30;
   cfg->min_hits           = 2;
   cfg->max_missed         = 3;
+  cfg->size_gate_x10      = 20;
   cfg->static_frames      = 10;
   cfg->static_move_px     = 3;
+  cfg->static_pct         = 50;
   cfg->line_orient        = EG_LINE_VERTICAL;
   cfg->line_pos_px        = EG_IMG_W / 2;
-  cfg->line_hysteresis_px = 6;
+  cfg->line_hysteresis_px = 15;
+  cfg->side_confirm       = 2;
 }
 
 void eg_reset(eg_state_t *st) {
@@ -52,6 +55,11 @@ void eg_reset(eg_state_t *st) {
   st->count_out = 0;
   st->crossings_this_frame = 0;
   st->frame_index = 0;
+}
+
+void eg_reset_counts(eg_state_t *st) {
+  st->count_in = 0;
+  st->count_out = 0;
 }
 
 void eg_init(eg_state_t *st, const eg_config_t *cfg) {
@@ -218,18 +226,57 @@ static void set_track_box(eg_track_t *t, const eg_box_t *b) {
   t->cy = (int16_t)((b->y0 + b->y1) / 2);
 }
 
-/* Static-object filter: count matched frames the centre stays near an anchor;
- * any larger move re-anchors and makes the track dynamic again. */
-static void update_static(const eg_state_t *st, eg_track_t *t) {
-  int16_t dx = (int16_t)(t->cx - t->ax), dy = (int16_t)(t->cy - t->ay);
+static int16_t abs16(int16_t v) { return (int16_t)(v < 0 ? -v : v); }
+static int16_t min16(int16_t a, int16_t b) { return a < b ? a : b; }
+static int16_t max16(int16_t a, int16_t b) { return a > b ? a : b; }
+
+/* Static-object filter (window version). The centre range of the current
+ * "still streak" must stay within tol = max(static_move_px, static_pct % of
+ * the box width); a larger move starts a new streak. After static_frames
+ * matched frames the track is static, keeps the tolerance it had then, and
+ * stays static while its centre is within that tolerance of the window centre
+ * (so a box flickering between two sizes on a shelf stays static).
+ * Earlier version (ea81699): anchor = first centre, tol = 3 px fixed. */
+static void update_static(const eg_state_t *st, eg_track_t *t, int16_t box_w) {
+  int16_t tol, x0, x1, y0, y1;
   if (st->cfg.static_frames == 0) return;
-  if (dx > st->cfg.static_move_px || dx < -st->cfg.static_move_px ||
-      dy > st->cfg.static_move_px || dy < -st->cfg.static_move_px) {
-    t->ax = t->cx; t->ay = t->cy; t->still = 0; t->is_static = 0;
-  } else {
-    if (t->still < 255) t->still++;
-    if (t->still >= st->cfg.static_frames) t->is_static = 1;
+  tol = (int16_t)(((int32_t)st->cfg.static_pct * box_w) / 100);
+  if (tol < st->cfg.static_move_px) tol = st->cfg.static_move_px;
+  if (t->is_static) {
+    if (abs16((int16_t)(t->cx - t->ax)) <= t->tol && abs16((int16_t)(t->cy - t->ay)) <= t->tol) return;
+    t->is_static = 0;                   /* it moved away: dynamic again */
   }
+  x0 = min16(t->mnx, t->cx); x1 = max16(t->mxx, t->cx);
+  y0 = min16(t->mny, t->cy); y1 = max16(t->mxy, t->cy);
+  if (x1 - x0 <= tol && y1 - y0 <= tol) {
+    t->mnx = x0; t->mxx = x1; t->mny = y0; t->mxy = y1;
+    if (t->still < 255) t->still++;
+    if (t->still >= st->cfg.static_frames) {
+      t->is_static = 1;
+      t->ax = (int16_t)((x0 + x1) / 2);
+      t->ay = (int16_t)((y0 + y1) / 2);
+      t->tol = tol;
+    }
+  } else {
+    t->mnx = t->mxx = t->cx;
+    t->mny = t->mxy = t->cy;
+    t->still = 0;
+  }
+}
+
+/* 2x size gate: a detection whose width or height differs from the track's
+ * box by more than size_gate_x10/10 times is a different object (a face box
+ * vs a full-body box of someone close to the camera). */
+static int size_jump(const eg_state_t *st, const eg_track_t *t, const eg_box_t *b) {
+  int32_t g = st->cfg.size_gate_x10;
+  int32_t tw = t->box.x1 - t->box.x0, th = t->box.y1 - t->box.y0;
+  int32_t dw = b->x1 - b->x0, dh = b->y1 - b->y0;
+  if (g == 0) return 0;
+  if (tw < 1) tw = 1;
+  if (th < 1) th = 1;
+  if (dw < 1) dw = 1;
+  if (dh < 1) dh = 1;
+  return tw * 10 > g * dw || dw * 10 > g * tw || th * 10 > g * dh || dh * 10 > g * th;
 }
 
 /* Where the track should be now: last position moved by its velocity for
@@ -268,6 +315,7 @@ static uint8_t update_tracks(eg_state_t *st) {
       int16_t px, py;
       eg_box_t pbox;
       if (!st->tracks[t].active || trk_used[t]) continue;
+      if (size_jump(st, &st->tracks[t], db)) continue;
       predict_track(&st->tracks[t], &px, &py, &pbox);
       iou = eg_iou_pct(db, &pbox);
       if (iou >= st->cfg.match_iou_pct && iou > best_iou) { best = t; best_iou = iou; }
@@ -279,6 +327,7 @@ static uint8_t update_tracks(eg_state_t *st) {
         int16_t px, py;
         eg_box_t pbox;
         if (!st->tracks[t].active || trk_used[t]) continue;
+        if (size_jump(st, &st->tracks[t], db)) continue;
         predict_track(&st->tracks[t], &px, &py, &pbox);
         dx = dcx - px;
         dy = dcy - py;
@@ -300,10 +349,17 @@ static uint8_t update_tracks(eg_state_t *st) {
       set_track_box(tr, db);
       if (tr->hits < 255) tr->hits++;
       tr->missed = 0;
-      update_static(st, tr);
+      update_static(st, tr, (int16_t)(db->x1 - db->x0));
 
+      /* A side only counts after side_confirm matched frames on it, both
+       * before and after the line (frames in the dead band don't break the
+       * run). Earlier version: one frame, dead band +/-6 px. */
       s = side_of(st, tr->cx, tr->cy);
       if (s != 0) {
+        if (s == tr->cand) { if (tr->cand_n < 255) tr->cand_n++; }
+        else { tr->cand = s; tr->cand_n = 1; }
+      }
+      if (s != 0 && tr->cand_n >= st->cfg.side_confirm) {
         if (tr->side == 0) {
           tr->side = s;                       /* first decided side */
         } else if (s != tr->side && tr->hits >= st->cfg.min_hits) {
@@ -341,8 +397,12 @@ static uint8_t update_tracks(eg_state_t *st) {
         if (st->next_id == 0) st->next_id = 1;
         set_track_box(tr, &st->dets[d]);
         tr->ax = tr->cx; tr->ay = tr->cy;
+        tr->mnx = tr->mxx = tr->cx;
+        tr->mny = tr->mxy = tr->cy;
         tr->hits = 1;
-        tr->side = side_of(st, tr->cx, tr->cy);
+        tr->cand = side_of(st, tr->cx, tr->cy);
+        tr->cand_n = tr->cand ? 1 : 0;
+        tr->side = (st->cfg.side_confirm <= 1) ? tr->cand : 0;
         break;
       }
     }

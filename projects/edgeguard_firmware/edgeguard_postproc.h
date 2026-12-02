@@ -66,18 +66,26 @@ typedef struct {
   uint8_t min_hits;            /* frames before a track is confirmed */
   uint8_t max_missed;          /* frames before a track is dropped */
 
-  /* Static-object filter: a track whose centre stays within static_move_px
-   * of an anchor for static_frames matched frames is "static" (laptop, chair,
-   * poster). Static tracks are not visible, never count a crossing, and
-   * survive up to static_frames missed frames so a flickering object stays
-   * static. static_frames = 0 disables the filter. */
+  uint8_t size_gate_x10;       /* refuse a match whose box w or h changes more than
+                                  this/10 times (20 = 2x); 0 = off */
+
+  /* Static-object filter: a track whose centre stays inside a window of
+   * tol = max(static_move_px, static_pct % of box width) for static_frames
+   * matched frames is "static" (laptop, shelf, poster). Static tracks are not
+   * visible, never count a crossing, survive up to static_frames missed
+   * frames, and stay static while their centre is within tol of the window
+   * centre, so a box flickering between sizes stays static.
+   * static_frames = 0 disables the filter. */
   uint8_t static_frames;       /* e.g. 10 (5 s at 2 fps) */
-  int16_t static_move_px;      /* e.g. 3 */
+  int16_t static_move_px;      /* minimum tolerance, e.g. 3 */
+  uint8_t static_pct;          /* tolerance relative to box width, e.g. 50 */
 
   /* Virtual line */
   eg_line_orient_t line_orient;
   int16_t line_pos_px;         /* x for vertical line, y for horizontal */
   int16_t line_hysteresis_px;  /* dead band around the line */
+  uint8_t side_confirm;        /* matched frames on a side before it counts as the
+                                  track's side (before and after a crossing) */
 } eg_config_t;
 
 typedef struct {
@@ -89,9 +97,13 @@ typedef struct {
   uint8_t  missed;
   int8_t   side;               /* -1, +1, or 0 = not yet known */
   uint8_t  active;
-  int16_t  ax, ay;             /* static filter: anchor centre */
-  uint8_t  still;              /* matched frames within static_move_px of anchor */
+  int16_t  ax, ay;             /* static filter: window centre once static */
+  int16_t  mnx, mxx, mny, mxy; /* centre range of the current still streak */
+  int16_t  tol;                /* tolerance frozen when the track became static */
+  uint8_t  still;              /* matched frames in the current still streak */
   uint8_t  is_static;
+  int8_t   cand;               /* side seen in the latest frames ... */
+  uint8_t  cand_n;             /* ... and for how many matched frames */
 } eg_track_t;
 
 typedef struct {
@@ -124,6 +136,9 @@ void eg_init(eg_state_t *st, const eg_config_t *cfg);
 
 /* Reset tracks and counters (keeps config/tables). */
 void eg_reset(eg_state_t *st);
+
+/* Zero the in/out counters only (tracks are kept). */
+void eg_reset_counts(eg_state_t *st);
 
 /* Byte offset of (row, col, ch) inside the NNPA output buffer for the
  * configured layout. */

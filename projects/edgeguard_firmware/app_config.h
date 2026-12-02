@@ -35,21 +35,28 @@
 /* ---- Detection / tracking (see eg_config_t) ---------------------------- */
 #define EG_SCORE_THRESHOLD         0.50f   /* best on held-out own scenes with EG_CONTAIN_PCT 70 */
 #define EG_NMS_IOU_PCT             50
-#define EG_CONTAIN_PCT             55     /* suppress nested duplicate boxes; 55 best on the 111 own scene frames (70 left 24 double boxes, 55 leaves 6) */
+#define EG_CONTAIN_PCT             40     /* suppress nested duplicate boxes. Was 70 (0a2c687), 55 (ea81699).
+                                           40: merges the shelf's two boxes (overlap 49-55 % of the
+                                           smaller) and scores like 55 on the 111 own scene frames */
 #define EG_MIN_BOX_H_PX            12
 #define EG_MATCH_IOU_PCT           20
 #define EG_MATCH_MAX_DIST_PX       30
 #define EG_MIN_HITS                2
 #define EG_MAX_MISSED              3
+#define EG_SIZE_GATE_X10           20     /* refuse a track match if box w/h changes > 2x; 0 = off (was off) */
 
 /* ---- Static-object filter (laptop, chair, poster ...) ------------------ */
 #define EG_STATIC_FRAMES           10     /* still for 10 frames (5 s @2 fps) -> static; 0 = off */
-#define EG_STATIC_MOVE_PX          3      /* "still" = centre within 3 px of its anchor */
+#define EG_STATIC_MOVE_PX          3      /* minimum stillness tolerance (px)                     */
+#define EG_STATIC_PCT              50     /* tolerance = max(3 px, 50 % of box width), over the
+                                             whole still window. ea81699 used 3 px from the first
+                                             centre, which a shelf flickering 98<->118 never met  */
 
 /* ---- Virtual counting line --------------------------------------------- */
 #define EG_LINE_ORIENT             EG_LINE_VERTICAL   /* people walk left<->right */
 #define EG_LINE_POS_PX             80                 /* middle of 160 px width  */
-#define EG_LINE_HYSTERESIS_PX      6
+#define EG_LINE_HYSTERESIS_PX      15     /* dead band +/-15 px (was 6: box jitter crossed it)   */
+#define EG_SIDE_CONFIRM_FRAMES     2      /* frames on a side before and after a crossing (was 1) */
 
 /* ---- Output / communication -------------------------------------------- */
 #define EG_PRINT_DETECTIONS        1      /* per-frame boxes on UART (debug) */
