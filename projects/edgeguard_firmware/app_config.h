@@ -1,0 +1,54 @@
+/*
+ * EdgeGuard application settings. Change values here, rebuild, reload.
+ */
+#ifndef EDGEGUARD_APP_CONFIG_H
+#define EDGEGUARD_APP_CONFIG_H
+
+/* ---- Run mode ------------------------------------------------------------
+ * EG_MODE_STREAM_ONLY : camera -> NNPA input, no inference. Use with
+ *                       tools/capture_frames.py to view/save camera frames
+ *                       (roadmap step 2, dataset collection).
+ * EG_MODE_CALIBRATE   : runs inference on ONE frame, dumps raw NNPA input and
+ *                       output over UART, then stops. Feed the log to
+ *                       tools/calibrate_ofmap_layout.py (step 3 validation).
+ * EG_MODE_RUN         : full pipeline: detect, track, count, LED, BLE.     */
+#define EG_MODE_STREAM_ONLY  0
+#define EG_MODE_CALIBRATE    1
+#define EG_MODE_RUN          2
+
+#ifndef EG_MODE
+#define EG_MODE              EG_MODE_RUN
+#endif
+
+/* ---- Camera / board ---------------------------------------------------- */
+#define EG_VIDEO_FPS               4      /* vendor example uses 4; 150 overflowed CAMIF FIFO */
+#define EG_CAMERA_ONCHIP_MCLK      1
+#define EG_BITSTREAM_FLASH_ADDR    0x20000
+#define EG_CHIP_VDD_VOLTAGE        0.80
+#define EG_HFCLK_FREQUENCY_MHZ     40
+#define EG_APB_CLK_DIV             2
+#define EG_SPIS_DMA_CHANNEL        3
+
+/* ---- Detection / tracking (see eg_config_t) ---------------------------- */
+#define EG_SCORE_THRESHOLD         0.50f   /* best on held-out own scenes with EG_CONTAIN_PCT 70 */
+#define EG_NMS_IOU_PCT             50
+#define EG_CONTAIN_PCT             70     /* suppress nested duplicate boxes */
+#define EG_MIN_BOX_H_PX            12
+#define EG_MATCH_IOU_PCT           20
+#define EG_MATCH_MAX_DIST_PX       30
+#define EG_MIN_HITS                2
+#define EG_MAX_MISSED              3
+
+/* ---- Virtual counting line --------------------------------------------- */
+#define EG_LINE_ORIENT             EG_LINE_VERTICAL   /* people walk left<->right */
+#define EG_LINE_POS_PX             80                 /* middle of 160 px width  */
+#define EG_LINE_HYSTERESIS_PX      6
+
+/* ---- Output / communication -------------------------------------------- */
+#define EG_PRINT_DETECTIONS        1      /* per-frame boxes on UART (debug) */
+#define EG_BLE_ENABLE              1
+#define EG_BLE_DEMO_ID             0x54AC /* same ID as vendor nRF app       */
+#define EG_BLE_HEARTBEAT_FRAMES    20     /* resend every N frames (5 s @4fps) */
+#define EG_OFMAP_DUMP_BYTES        19200  /* 30*40*16, covers all layouts    */
+
+#endif /* EDGEGUARD_APP_CONFIG_H */

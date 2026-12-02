@@ -1,0 +1,10 @@
+# Keep the delivered EdgeGuard model in git (the repository ignores model files by default)
+!models/edgeguard_v2.keras
+!models/edgeguard_v2_uint8.tflite
+!models/edgeguard_v2_uint8.tflite.nnpa
+
+# Build outputs and board-session logs stay local
+build/
+bin/
+board_day_logs/
+test/test_postproc
