@@ -43,9 +43,17 @@ static eg_state_t eg;
 /////////////////////////////////////////////////////////////////////////////
 //  IRQ handlers
 /////////////////////////////////////////////////////////////////////////////
+volatile uint32_t eg_irq_dma = 0, eg_irq_nnpa = 0, eg_irq_port = 0, eg_dma_bits = 0;
+
 irq_handler_t dma_irq_handler(void) {
-  if (DMA_reg->dma_int_status.word & (1 << EG_SPIS_DMA_CHANNEL)) {
-    DMA_reg->dma_int_clear.word = (1 << EG_SPIS_DMA_CHANNEL);
+  // Clear EVERY pending DMA channel, not only the SPIS one. The vendor example
+  // also clears the image-RX channel (1); an uncleared channel re-enters this
+  // handler forever and freezes the CPU as soon as the first frame arrives.
+  uint32_t st = DMA_reg->dma_int_status.word;
+  eg_irq_dma++;
+  eg_dma_bits |= st;
+  DMA_reg->dma_int_clear.word = st;
+  if (st & (1 << EG_SPIS_DMA_CHANNEL)) {
     spis_burst_finalize();
   }
 }
@@ -54,6 +62,7 @@ irq_handler_t i2cm_irq_handler(void) {
 }
 
 irq_handler_t nnpa_irq_handler(void) {
+  eg_irq_nnpa++;
   if (NNPA_reg->nnpa_int_status.fields.evt_data_loaded) {
     image_received = 1;
     NNPA_reg->nnpa_int_clear.word = EVT_DATA_LOADED_MASK;
@@ -65,6 +74,7 @@ irq_handler_t nnpa_irq_handler(void) {
 }
 
 irq_handler_t port_irq_handler() {
+  eg_irq_port++;
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -167,6 +177,8 @@ static void __attribute__((unused)) postprocess_and_report(void) {
 /////////////////////////////////////////////////////////////////////////////
 int main() {
   enum {WAIT_IMG_START, RECEIVING_IMG, RUN_INFERENCE, POST_PROC} main_state;
+  uint8_t frame_pin_checked = 0, frame_pin_ok = 0;
+  uint32_t frames_received = 0;
   uint32_t nb_sram_buffers_used;
   board_init_cfg_t board_init_cfg;
   eg_config_t cfg;
@@ -232,7 +244,11 @@ int main() {
   // explicitly on this board before camera_init().
   colibryBoard.sensors_power_enable();
   colibrySCU->delay_ms(5);
+  printf("EG_DIAG 0 before camera_init\n"); printf_flush();
   colibryBoard.camera_init(EG_IMG_W, EG_IMG_H, EG_CAMERA_ONCHIP_MCLK, EG_VIDEO_FPS);
+  printf("EG_DIAG 1 after camera_init irq dma=%u(bits 0x%x) nnpa=%u port=%u\n", (unsigned)eg_irq_dma,
+         (unsigned)eg_dma_bits, (unsigned)eg_irq_nnpa, (unsigned)eg_irq_port);
+  printf_flush();
 
   NNPA_reg->nnpa_int_en.word = EVT_EXEC_END_MASK | EVT_DATA_LOADED_MASK;
   if (colibryBoard.camera_model == HM0360 || colibryBoard.camera_model == EIS316 ||
@@ -261,26 +277,82 @@ int main() {
   printf_flush();
 
   main_state = WAIT_IMG_START;
+  printf("EG_DIAG A0 irq dma=%u(bits 0x%x) nnpa=%u port=%u\n", (unsigned)eg_irq_dma,
+         (unsigned)eg_dma_bits, (unsigned)eg_irq_nnpa, (unsigned)eg_irq_port);
+  printf_flush();
+  printf("EG_DIAG A camif_cnt=%u\n", (unsigned)CAMIF_reg->camif_img_count.fields.img_count);
+  printf_flush();
   colibryBoard.startVideoMode(EG_VIDEO_FPS);
+  printf("EG_DIAG B after startVideoMode\n");
+  printf_flush();
 
   while (1) {
     if (main_state == WAIT_IMG_START) {
-      // Sleep until the camera signals frame start
-      colibryPORT->dio_int_clear(camera_img_start_dio);
-      colibryPORT->dio_int_rise_en_set(camera_img_start_dio);
-      while (colibryPORT->dio_in_val_get(camera_img_start_dio) == 0) {
-        colibryBoard.enter_low_power(LOW_POWER_CLOCK_OFF_MODE);
+      if (frame_pin_ok) {
+        // Sleep until the camera signals frame start (vendor low-power flow)
+        colibryPORT->dio_int_clear(camera_img_start_dio);
+        colibryPORT->dio_int_rise_en_set(camera_img_start_dio);
+        while (colibryPORT->dio_in_val_get(camera_img_start_dio) == 0) {
+          colibryBoard.enter_low_power(LOW_POWER_CLOCK_OFF_MODE);
+        }
+        colibryPORT->dio_int_rise_en_clear(camera_img_start_dio);
       }
-      colibryPORT->dio_int_rise_en_clear(camera_img_start_dio);
+      else if (!frame_pin_checked) {
+        // First frame: check the frame-start pin with a timeout instead of
+        // sleeping on it forever. If it never rises, run without it.
+        uint32_t ms = 0;
+        while (colibryPORT->dio_in_val_get(camera_img_start_dio) == 0 && ms < EG_FRAME_PIN_TIMEOUT_MS) {
+          colibrySCU->delay_ms(1);
+          ms++;
+          if ((ms % 250) == 0) {
+            printf("EG_DIAG C irq dma=%u(0x%x) nnpa=%u port=%u\n", (unsigned)eg_irq_dma, (unsigned)eg_dma_bits,
+                   (unsigned)eg_irq_nnpa, (unsigned)eg_irq_port);
+            printf("EG_DIAG C %ums pin=%u camif_cnt=%u camif_int=0x%x isp_int=0x%x nnpa_int=0x%x\n",
+                   (unsigned)ms, (unsigned)colibryPORT->dio_in_val_get(camera_img_start_dio),
+                   (unsigned)CAMIF_reg->camif_img_count.fields.img_count,
+                   (unsigned)CAMIF_reg->camif_int_status.word, (unsigned)ISP_reg->isp_int_status.word,
+                   (unsigned)NNPA_reg->nnpa_int_status.word);
+            printf_flush();
+          }
+        }
+        frame_pin_checked = 1;
+        frame_pin_ok = (ms < EG_FRAME_PIN_TIMEOUT_MS);
+        printf("EG_DIAG frame-start pin %u %s after %u ms\n", (unsigned)camera_img_start_dio,
+               frame_pin_ok ? "rose" : "never rose: waiting on NNPA data-loaded only", (unsigned)ms);
+        printf_flush();
+      }
       CAMERA_API_CALL(colibryBoard.camera_model, clearFrameStartIrq());
       main_state = RECEIVING_IMG;
     }
     else if (main_state == RECEIVING_IMG) {
-      // The ISP streams the frame into the NNPA input buffer
-      while (image_received == 0) {
-        colibryBoard.enter_low_power(LOW_POWER_CLOCK_SLOW_MODE);
+      // The ISP streams the frame into the NNPA input buffer. Poll the IRQ flag
+      // and the status bit, with a timeout that prints the pipeline state.
+      uint32_t ms = 0;
+      while (image_received == 0 && NNPA_reg->nnpa_int_status.fields.evt_data_loaded == 0 &&
+             ms < EG_FRAME_TIMEOUT_MS) {
+        colibrySCU->delay_ms(1);
+        ms++;
       }
+      if (image_received == 0 && NNPA_reg->nnpa_int_status.fields.evt_data_loaded == 0) {
+        printf("EG_DIAG no frame in %u ms: camif img_count=%u int=0x%08x fifo=0x%08x | isp int=0x%08x status=0x%08x | "
+               "nnpa int=0x%08x status=0x%08x | pin=%u\n",
+               (unsigned)ms, (unsigned)CAMIF_reg->camif_img_count.fields.img_count,
+               (unsigned)CAMIF_reg->camif_int_status.word, (unsigned)CAMIF_reg->camif_data_fifo_status.word,
+               (unsigned)ISP_reg->isp_int_status.word, (unsigned)ISP_reg->isp_status.word,
+               (unsigned)NNPA_reg->nnpa_int_status.word, (unsigned)NNPA_reg->nnpa_status.word,
+               (unsigned)colibryPORT->dio_in_val_get(camera_img_start_dio));
+        printf_flush();
+        main_state = WAIT_IMG_START;
+        continue;
+      }
+      NNPA_reg->nnpa_int_clear.word = EVT_DATA_LOADED_MASK;
       image_received = 0;
+      frames_received++;
+      if (frames_received == 1 || (frames_received % 20) == 0) {
+        printf("EG_FRAME %u received (camif img_count=%u)\n", (unsigned)frames_received,
+               (unsigned)CAMIF_reg->camif_img_count.fields.img_count);
+        printf_flush();
+      }
 
       // PC streaming handshake (tools/capture_frames.py)
       while (colibrySCU->regmap->scu_core_msg_0.word == MSG_READ_REGISTER) {
@@ -294,12 +366,10 @@ int main() {
         colibrySCU->delay_ms(5);
       }
 
-#if EG_MODE == EG_MODE_STREAM_ONLY
-      NNPA_reg->nnpa_control.fields.cpu_mem_access = 0;
-      main_state = WAIT_IMG_START;
-#else
+      // Always run the NNPA, even in stream mode: running it consumes the
+      // input buffer. Without it the input loader stays full and every
+      // following frame overflows (evt_input_loader_ovf).
       main_state = RUN_INFERENCE;
-#endif
     }
     else if (main_state == RUN_INFERENCE) {
       colibrySCU->regmap->scu_periph_clk_en.fields.scu_camif_clk_en = 0;
@@ -324,7 +394,7 @@ int main() {
       while (1) {
         colibryBoard.enter_low_power(LOW_POWER_CLOCK_OFF_MODE);
       }
-#else
+#elif EG_MODE == EG_MODE_RUN
       postprocess_and_report();
 #endif
       NNPA_reg->nnpa_control.fields.cpu_mem_access = 0;

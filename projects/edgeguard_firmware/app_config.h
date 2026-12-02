@@ -21,13 +21,15 @@
 #endif
 
 /* ---- Camera / board ---------------------------------------------------- */
-#define EG_VIDEO_FPS               4      /* vendor example uses 4; 150 overflowed CAMIF FIFO */
+#define EG_VIDEO_FPS               2      /* 2 fps: full frames + enough exposure on PAG7920LT (4 fps lost bottom rows while streaming) */
 #define EG_CAMERA_ONCHIP_MCLK      1
 #define EG_BITSTREAM_FLASH_ADDR    0x20000
 #define EG_CHIP_VDD_VOLTAGE        0.80
 #define EG_HFCLK_FREQUENCY_MHZ     40
 #define EG_APB_CLK_DIV             2
 #define EG_SPIS_DMA_CHANNEL        3
+#define EG_FRAME_PIN_TIMEOUT_MS    1500   /* first frame-start check; then fall back */
+#define EG_FRAME_TIMEOUT_MS        3000   /* print pipeline state if no frame arrives */
 
 /* ---- Detection / tracking (see eg_config_t) ---------------------------- */
 #define EG_SCORE_THRESHOLD         0.50f   /* best on held-out own scenes with EG_CONTAIN_PCT 70 */

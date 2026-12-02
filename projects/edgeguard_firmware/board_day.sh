@@ -34,12 +34,12 @@ ask() {  # ask "title"  -> returns 0 to run, 1 to skip
   [ "$a" = "s" ] && return 1
   return 0
 }
-uart_start() {  # uart_start file
-  sudo stty -F "$UART" 115200 raw -echo -ixon -ixoff cs8 -cstopb -parenb
-  sudo cat "$UART" > "$1" & UART_PID=$!
+uart_start() {  # uart_start file  (your user is in the dialout group: no sudo needed)
+  stty -F "$UART" 115200 raw -echo -ixon -ixoff cs8 -cstopb -parenb
+  cat "$UART" > "$1" & UART_PID=$!
   sleep 1
 }
-uart_stop() { sudo kill "$UART_PID" 2>/dev/null; wait "$UART_PID" 2>/dev/null; }
+uart_stop() { kill "$UART_PID" 2>/dev/null; wait "$UART_PID" 2>/dev/null; }
 load_sram() {  # load_sram file.bin
   sudo "$FLASHPY" "$TOOLS/colibry-sramtool.py" "$1" 0x10000000 --run -p "$JTAG"
 }
@@ -51,7 +51,9 @@ if ask "0. Check: board visible to the VM, files present"; then
   for f in "$NNPA" bin/stream/edgeguard.bin bin/calibrate/edgeguard.bin bin/run/edgeguard.bin; do
     [ -f "$f" ] && echo "ok   $f" || echo "!! missing $f (run vm_build.sh from the Mac first)"
   done
-  sudo "$FLASHPY" "$TOOLS/colibry-flashtool.py" --check_only -i spi 2>&1 | tail -5
+  # Read-only flash check: reads the flash ID and stops ("Nothing done").
+  # Never use the SDK's --check_only: it ERASES flash sector 0x00000 and writes a test pattern.
+  sudo "$FLASHPY" "$TOOLS/colibry-flashtool.py" -i spi 2>&1 | grep -E "Flash ID|ERROR|Nothing done" | head -3
 fi
 
 # ------------------------------------------------------------------ 1
@@ -59,7 +61,7 @@ if ask "1. BACK UP flash 0x00000 (firmware) and 0x20000 (model) - read only"; th
   mkdir -p "$HOME/flash_backups"
   for a in 0x00000 0x20000; do
     sudo "$FLASHPY" "$HOME/Colibry-Smart-Video-Sensor/scripts/board/read_flash_sector_jtag_cache_safe.py" \
-      --address $a --size 0x10000 --port "$JTAG" \
+      --sdk-root "$SDK" --address $a --size 0x10000 --port "$JTAG" \
       --output "$HOME/flash_backups/flash_${a}_64k_$STAMP.bin" 2>&1 | tail -4
   done
   ls -la "$HOME/flash_backups" | tail -4
@@ -70,7 +72,7 @@ fi
 if ask "2. WRITE the EdgeGuard model to flash at 0x20000 ($(basename "$NNPA"), $(stat -c %s "$NNPA" 2>/dev/null) bytes)"; then
   echo "This overwrites the model area of the flash. Step 1 made the backup."
   read -r -p "Type YES to write: " ok
-  if [ "$ok" = "YES" ]; then
+  if [ "${ok^^}" = "YES" ]; then
     sudo "$FLASHPY" "$TOOLS/colibry-flashtool.py" "$NNPA" 0x20000 -i spi 2>&1 | tail -5
   else
     echo "Not written."
