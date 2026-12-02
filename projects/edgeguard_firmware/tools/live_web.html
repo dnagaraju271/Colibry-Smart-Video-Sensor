@@ -34,6 +34,16 @@
   .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
   .note { color:var(--dim); font-size:13px; }
   .s-ok { color:var(--ok); } .s-warn { color:var(--warn); }
+  button.sel { outline:3px solid var(--ink); }
+  .ghost { background:#2b3138; color:var(--ink); }
+  #recP { background:#1f6feb; color:#fff; } #recN { background:#8957e5; color:#fff; }
+  .recbar { display:none; align-items:center; gap:8px; font-weight:700; color:var(--bad); }
+  .recbar.on { display:flex; }
+  .dot { width:12px; height:12px; border-radius:50%; background:var(--bad); animation:blink 1s infinite; }
+  @keyframes blink { 50% { opacity:.2; } }
+  .tally { display:grid; grid-template-columns:auto auto auto; gap:2px 16px; font-variant-numeric:tabular-nums; }
+  .tally b { font-size:22px; }
+  h2 { font-size:14px; margin:0 0 8px; color:var(--dim); font-weight:600; text-transform:uppercase; letter-spacing:.05em; }
 </style>
 </head>
 <body>
@@ -65,16 +75,46 @@
         <dt>Board frame</dt><dd id="bf">–</dd>
         <dt>Time</dt><dd id="tm">–</dd>
         <dt>Mean brightness</dt><dd id="mean">–</dd>
-        <dt>Frame rate</dt><dd id="fps">–</dd>
+        <dt>Preview rate</dt><dd id="fps">–</dd>
+        <dt>Board rate</dt><dd id="bfps">–</dd>
         <dt>SPIS</dt><dd id="spis">–</dd>
         <dt>UART</dt><dd id="uart">–</dd>
         <dt>Session</dt><dd id="sess">–</dd>
       </dl>
     </div>
-    <div class="panel row">
-      <button id="start">Start walk test</button>
-      <button id="stop">Stop</button>
-      <span class="note">About 4 minutes. A beep marks each new prompt.</span>
+    <div class="panel">
+      <h2>Preview</h2>
+      <div class="row">
+        <button class="ghost" id="live">Live</button>
+        <button class="ghost" id="pause">Pause</button>
+      </div>
+      <p class="note">Each streamed frame stalls the board ~1.5 s (2 fps → ~0.65 fps).
+        Pause to let it run at full speed: boxes and counts stay live over the UART.</p>
+    </div>
+    <div class="panel">
+      <h2>Walk test</h2>
+      <div class="row">
+        <button id="start">Start walk test</button>
+        <button id="stop">Stop</button>
+      </div>
+      <p class="note">About 4 minutes. A beep marks each new prompt. The image pauses during the test
+        so the board counts at its real 2 fps.</p>
+    </div>
+    <div class="panel">
+      <h2>Record dataset</h2>
+      <div class="recbar" id="recbar"><span class="dot"></span><span id="rectxt">Recording</span></div>
+      <div class="row" style="margin:8px 0">
+        <button id="recP">Record person frames</button>
+        <button id="recN">Record empty / no-person frames</button>
+        <button class="ghost" id="recStop">Stop recording</button>
+      </div>
+      <div class="tally">
+        <span></span><span class="note">total</span><span class="note">this run</span>
+        <span>person</span><b id="tP">0</b><span id="rP">0</span>
+        <span>negative</span><b id="tN">0</b><span id="rN">0</span>
+      </div>
+      <p class="note"><span id="skip">0</span> unchanged frames skipped. Saved to <span id="dsdir">dataset/board_cam</span>/.
+        Negatives matter as much as people: laptop, chair, lamp, empty room, different light.</p>
     </div>
   </div>
 </main>
@@ -107,13 +147,21 @@ async function tick() {
     $("bf").textContent = st.board_frame ?? "– (no UART detections)";
     $("tm").textContent = st.time;
     $("mean").textContent = st.mean ?? "–";
-    $("fps").textContent = st.fps ? st.fps + " fps" : "–";
+    $("fps").textContent = st.streaming ? (st.fps ? st.fps + " fps" : "–") : "paused";
+    $("bfps").textContent = st.board_fps ? st.board_fps + " fps" : "– (needs run mode)";
+    $("live").classList.toggle("sel", st.stream_on); $("pause").classList.toggle("sel", !st.stream_on);
+    $("recbar").classList.toggle("on", !!st.record);
+    $("rectxt").textContent = st.record === "person" ? "Recording PERSON frames" :
+                              "Recording NO-PERSON frames (keep people out of view)";
+    $("tP").textContent = st.rec_total.person; $("tN").textContent = st.rec_total.negative;
+    $("rP").textContent = st.rec_run.person; $("rN").textContent = st.rec_run.negative;
+    $("skip").textContent = st.rec_skipped; $("dsdir").textContent = st.dataset;
     $("spis").textContent = st.spis; $("spis").className = st.spis === "streaming" ? "s-ok" : "s-warn";
     $("uart").textContent = st.uart; $("uart").className = st.uart.startsWith("run mode") ? "s-ok" : "s-warn";
     $("sess").textContent = st.session ?? "–";
     $("cin").textContent = st.in ?? "–"; $("cout").textContent = st.out ?? "–";
     $("cvis").textContent = st.visible ?? "–";
-    const stale = st.seq === 0 || st.age > 3;
+    const stale = st.seq === 0 || (st.streaming && st.age > 4);
     $("stale").style.display = stale ? "flex" : "none";
     $("stale").textContent = st.seq === 0 ? "No frame yet: " + st.spis : "Frame is " + st.age + " s old: " + st.spis;
     if (st.seq > 0) loadFrame(st.seq);
@@ -141,6 +189,11 @@ $("start").onclick = () => {
   fetch("/start_test", {method: "POST"});
 };
 $("stop").onclick = () => fetch("/stop_test", {method: "POST"});
+$("live").onclick = () => fetch("/preview/on", {method: "POST"});
+$("pause").onclick = () => fetch("/preview/off", {method: "POST"});
+$("recP").onclick = () => fetch("/record/person", {method: "POST"});
+$("recN").onclick = () => fetch("/record/negative", {method: "POST"});
+$("recStop").onclick = () => fetch("/record/off", {method: "POST"});
 setInterval(tick, 200);
 tick();
 </script>

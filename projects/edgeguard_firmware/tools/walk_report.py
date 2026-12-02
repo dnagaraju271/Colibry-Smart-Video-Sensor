@@ -21,8 +21,11 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# Settings of the current firmware (app_config.h). For a session recorded with
+# the older firmware (no static filter, containment 70) pass
+#   --board static_frames=0,contain=70
 BOARD = dict(score=50, match_iou=20, match_dist=30, min_hits=2, max_missed=3,
-             line=80, hyst=6, min_h=12)
+             line=80, hyst=6, min_h=12, contain=55, static_frames=10, static_px=3)
 MAX_TRACKS = 16
 
 
@@ -53,6 +56,10 @@ class Track:
     hits: int = 1
     missed: int = 0
     side: int = 0
+    ax: int = 0
+    ay: int = 0
+    still: int = 0
+    is_static: bool = False
 
     def set_box(self, b):
         self.box = b
@@ -117,21 +124,28 @@ class Tracker:
                 t.set_box(db)
                 t.hits = min(t.hits + 1, 255)
                 t.missed = 0
+                if p["static_frames"]:
+                    if abs(t.cx - t.ax) > p["static_px"] or abs(t.cy - t.ay) > p["static_px"]:
+                        t.ax, t.ay, t.still, t.is_static = t.cx, t.cy, 0, False
+                    else:
+                        t.still = min(t.still + 1, 255)
+                        t.is_static = t.is_static or t.still >= p["static_frames"]
                 s = self.side_of(t.cx)
                 if s != 0:
                     if t.side == 0:
                         t.side = s
                     elif s != t.side and t.hits >= p["min_hits"]:
-                        if s > 0:
-                            cin += 1
-                        else:
-                            cout += 1
+                        if not t.is_static:
+                            if s > 0:
+                                cin += 1
+                            else:
+                                cout += 1
                         t.side = s
         for ti, t in enumerate(self.tracks):
             if t is None or trk_used[ti]:
                 continue
             t.missed += 1
-            if t.missed > p["max_missed"]:
+            if t.missed > (p["static_frames"] if t.is_static else p["max_missed"]):
                 self.tracks[ti] = None
         for d, db in enumerate(dets):
             if det_used[d]:
@@ -141,12 +155,17 @@ class Tracker:
                     t = Track(id=self.next_id, box=db)
                     self.next_id = self.next_id + 1 or 1
                     t.set_box(db)
+                    t.ax, t.ay = t.cx, t.cy
                     t.side = self.side_of(t.cx)
                     self.tracks[ti] = t
                     break
         self.count_in += cin
         self.count_out += cout
         return cin, cout
+
+    def visible(self):
+        return sum(1 for t in self.tracks if t is not None and t.missed == 0 and not t.is_static
+                   and t.hits >= self.p["min_hits"])
 
 
 def load(session: Path):
@@ -184,19 +203,47 @@ def board_crossings(frames):
     return inc
 
 
+def contained(a, b, pct):
+    ix0, iy0, ix1, iy1 = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+    if ix1 <= ix0 or iy1 <= iy0:
+        return False
+    smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return smaller > 0 and (ix1 - ix0) * (iy1 - iy0) * 100 > pct * smaller
+
+
 def replay(frames, p):
+    """Re-run filtering + tracking on the logged boxes (already score-sorted by
+    the board). 'contain' re-applies the containment test to the logged boxes,
+    which can only remove more boxes than the board did."""
     tr = Tracker(p)
     out = []
     for f in frames:
-        dets = [(b["x0"], b["y0"], b["x1"], b["y1"]) for b in f["boxes"]
-                if b["score"] >= p["score"] and b["y1"] - b["y0"] >= p["min_h"]]
-        out.append((tr.step(dets), len(dets)))
+        dets = []
+        for b in f["boxes"]:
+            box = (b["x0"], b["y0"], b["x1"], b["y1"])
+            if b["score"] < p["score"] or b["y1"] - b["y0"] < p["min_h"]:
+                continue
+            if p["contain"] and any(contained(box, d, p["contain"]) for d in dets):
+                continue
+            dets.append(box)
+        out.append((tr.step(dets), len(dets), tr.visible()))
     return out
 
 
-def report(phases, frames, inc, ndets, title):
+def parse_spec(spec, base):
+    p = dict(base)
+    for kv in filter(None, spec.split(",")):
+        k, v = kv.split("=")
+        if k not in p:
+            sys.exit(f"unknown key {k}; use one of {', '.join(p)}")
+        p[k] = int(v)
+    return p
+
+
+def report(phases, frames, inc, ndets, vis, title):
     print(f"\n== {title}")
-    print(f"{'#':>2} {'phase':<34}{'frames':>7}{'w/ det':>8}{'boxes':>7}   {'in':>3} {'out':>3}   expected  ok")
+    print(f"{'#':>2} {'phase':<34}{'frames':>7}{'w/ det':>8}{'boxes':>7}{'w/ vis':>8}   "
+          f"{'in':>3} {'out':>3}   expected  ok")
     tot_in = tot_out = 0
     ok_all = True
     for i, ph in enumerate(phases):
@@ -204,6 +251,7 @@ def report(phases, frames, inc, ndets, title):
         n = len(idx)
         wdet = sum(1 for k in idx if ndets[k] > 0)
         boxes = sum(ndets[k] for k in idx)
+        wvis = sum(1 for k in idx if vis[k] > 0)
         cin = sum(inc[k][0] for k in idx)
         cout = sum(inc[k][1] for k in idx)
         tot_in += cin
@@ -212,11 +260,11 @@ def report(phases, frames, inc, ndets, title):
         ok = "" if exp is None else ("yes" if (cin, cout) == tuple(exp) else "NO")
         if ok == "NO":
             ok_all = False
-        if ph["kind"] == "empty" and boxes:
-            ok = (ok + f" ({boxes} false boxes)").strip()
+        if ph["kind"] == "empty" and (boxes or wvis):
+            ok = (ok + f" ({boxes} false boxes, {wvis} frames with a phantom visible person)").strip()
         name = ph["prompt"][:33]
         e = "-" if exp is None else f"{exp[0]}/{exp[1]}"
-        print(f"{i:>2} {name:<34}{n:>7}{wdet:>8}{boxes:>7}   {cin:>3} {cout:>3}   {e:>8}  {ok}")
+        print(f"{i:>2} {name:<34}{n:>7}{wdet:>8}{boxes:>7}{wvis:>8}   {cin:>3} {cout:>3}   {e:>8}  {ok}")
     exp_in = sum(ph["expected"][0] for ph in phases if ph.get("expected"))
     exp_out = sum(ph["expected"][1] for ph in phases if ph.get("expected"))
     print(f"   total in {tot_in} / out {tot_out}  (expected {exp_in} / {exp_out}; "
@@ -228,8 +276,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("session", type=Path)
     ap.add_argument("--replay", action="append", default=[],
-                    help="k=v,... tracker settings to replay (keys: " + ", ".join(BOARD) + "); repeatable")
+                    help="k=v,... settings to replay, changed from --board (keys: " + ", ".join(BOARD) + "); repeatable")
+    ap.add_argument("--board", default="", help="k=v,... settings the session was recorded with, "
+                    "changed from the current firmware (default: current app_config.h)")
     args = ap.parse_args()
+    board = parse_spec(args.board, BOARD)
 
     phases, frames = load(args.session)
     frames.sort(key=lambda f: f["t"])
@@ -237,22 +288,16 @@ def main():
     print(f"{args.session}: {len(frames)} board frames in the log, {incomplete} with a lost box line")
 
     b_in, b_out = report(phases, frames, board_crossings(frames), [f["dets"] for f in frames],
-                         "BOARD (as printed by the firmware)")
+                         [f["visible"] for f in frames], "BOARD (as printed by the firmware)")
 
-    r = replay(frames, BOARD)
+    r = replay(frames, board)
     rin, rout = sum(c[0][0] for c in r), sum(c[0][1] for c in r)
     print(f"\nReplay check with board settings: in {rin} / out {rout} vs board in {b_in} / out {b_out} "
           f"-> {'matches' if (rin, rout) == (b_in, b_out) else 'DIFFERS (lost box lines or a reboot)'}")
 
     for spec in args.replay:
-        p = dict(BOARD)
-        for kv in filter(None, spec.split(",")):
-            k, v = kv.split("=")
-            if k not in p:
-                sys.exit(f"unknown key {k}; use one of {', '.join(p)}")
-            p[k] = int(v)
-        r = replay(frames, p)
-        report(phases, frames, [c[0] for c in r], [c[1] for c in r], f"REPLAY {spec}")
+        r = replay(frames, parse_spec(spec, board))
+        report(phases, frames, [c[0] for c in r], [c[1] for c in r], [c[2] for c in r], f"REPLAY {spec}")
 
 
 if __name__ == "__main__":

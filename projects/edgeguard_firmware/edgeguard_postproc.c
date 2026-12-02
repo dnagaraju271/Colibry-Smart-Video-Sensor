@@ -37,6 +37,8 @@ void eg_default_config(eg_config_t *cfg) {
   cfg->match_max_dist_px  = 30;
   cfg->min_hits           = 2;
   cfg->max_missed         = 3;
+  cfg->static_frames      = 10;
+  cfg->static_move_px     = 3;
   cfg->line_orient        = EG_LINE_VERTICAL;
   cfg->line_pos_px        = EG_IMG_W / 2;
   cfg->line_hysteresis_px = 6;
@@ -216,6 +218,20 @@ static void set_track_box(eg_track_t *t, const eg_box_t *b) {
   t->cy = (int16_t)((b->y0 + b->y1) / 2);
 }
 
+/* Static-object filter: count matched frames the centre stays near an anchor;
+ * any larger move re-anchors and makes the track dynamic again. */
+static void update_static(const eg_state_t *st, eg_track_t *t) {
+  int16_t dx = (int16_t)(t->cx - t->ax), dy = (int16_t)(t->cy - t->ay);
+  if (st->cfg.static_frames == 0) return;
+  if (dx > st->cfg.static_move_px || dx < -st->cfg.static_move_px ||
+      dy > st->cfg.static_move_px || dy < -st->cfg.static_move_px) {
+    t->ax = t->cx; t->ay = t->cy; t->still = 0; t->is_static = 0;
+  } else {
+    if (t->still < 255) t->still++;
+    if (t->still >= st->cfg.static_frames) t->is_static = 1;
+  }
+}
+
 /* Where the track should be now: last position moved by its velocity for
  * every frame since it was last seen. */
 static void predict_track(const eg_track_t *t, int16_t *px, int16_t *py, eg_box_t *pbox) {
@@ -284,15 +300,19 @@ static uint8_t update_tracks(eg_state_t *st) {
       set_track_box(tr, db);
       if (tr->hits < 255) tr->hits++;
       tr->missed = 0;
+      update_static(st, tr);
 
       s = side_of(st, tr->cx, tr->cy);
       if (s != 0) {
         if (tr->side == 0) {
           tr->side = s;                       /* first decided side */
         } else if (s != tr->side && tr->hits >= st->cfg.min_hits) {
-          /* Confirmed track changed side: one crossing, counted once. */
-          if (s > 0) st->count_in++; else st->count_out++;
-          crossings++;
+          /* Confirmed track changed side: one crossing, counted once.
+           * A static object never counts (it cannot really cross). */
+          if (!tr->is_static) {
+            if (s > 0) st->count_in++; else st->count_out++;
+            crossings++;
+          }
           tr->side = s;
         }
         /* Unconfirmed track: keep its birth side so a fast walker who
@@ -305,7 +325,8 @@ static uint8_t update_tracks(eg_state_t *st) {
   for (t = 0; t < EG_MAX_TRACKS; t++) {
     if (!st->tracks[t].active || trk_used[t]) continue;
     st->tracks[t].missed++;
-    if (st->tracks[t].missed > st->cfg.max_missed) st->tracks[t].active = 0;
+    if (st->tracks[t].missed > (st->tracks[t].is_static ? st->cfg.static_frames : st->cfg.max_missed))
+      st->tracks[t].active = 0;
   }
 
   /* Start new tracks for unmatched detections. */
@@ -319,6 +340,7 @@ static uint8_t update_tracks(eg_state_t *st) {
         tr->id = st->next_id++;
         if (st->next_id == 0) st->next_id = 1;
         set_track_box(tr, &st->dets[d]);
+        tr->ax = tr->cx; tr->ay = tr->cy;
         tr->hits = 1;
         tr->side = side_of(st, tr->cx, tr->cy);
         break;
@@ -340,7 +362,7 @@ uint8_t eg_process_frame(eg_state_t *st, const volatile uint8_t *ofmap) {
 uint8_t eg_visible_people(const eg_state_t *st) {
   uint8_t t, n = 0;
   for (t = 0; t < EG_MAX_TRACKS; t++) {
-    if (st->tracks[t].active && st->tracks[t].missed == 0 &&
+    if (st->tracks[t].active && st->tracks[t].missed == 0 && !st->tracks[t].is_static &&
         st->tracks[t].hits >= st->cfg.min_hits) n++;
   }
   return n;

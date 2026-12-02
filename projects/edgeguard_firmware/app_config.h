@@ -35,12 +35,16 @@
 /* ---- Detection / tracking (see eg_config_t) ---------------------------- */
 #define EG_SCORE_THRESHOLD         0.50f   /* best on held-out own scenes with EG_CONTAIN_PCT 70 */
 #define EG_NMS_IOU_PCT             50
-#define EG_CONTAIN_PCT             70     /* suppress nested duplicate boxes */
+#define EG_CONTAIN_PCT             55     /* suppress nested duplicate boxes; 55 best on the 111 own scene frames (70 left 24 double boxes, 55 leaves 6) */
 #define EG_MIN_BOX_H_PX            12
 #define EG_MATCH_IOU_PCT           20
 #define EG_MATCH_MAX_DIST_PX       30
 #define EG_MIN_HITS                2
 #define EG_MAX_MISSED              3
+
+/* ---- Static-object filter (laptop, chair, poster ...) ------------------ */
+#define EG_STATIC_FRAMES           10     /* still for 10 frames (5 s @2 fps) -> static; 0 = off */
+#define EG_STATIC_MOVE_PX          3      /* "still" = centre within 3 px of its anchor */
 
 /* ---- Virtual counting line --------------------------------------------- */
 #define EG_LINE_ORIENT             EG_LINE_VERTICAL   /* people walk left<->right */
@@ -51,7 +55,7 @@
 #define EG_PRINT_DETECTIONS        1      /* per-frame boxes on UART (debug) */
 #define EG_BLE_ENABLE              1
 #define EG_BLE_DEMO_ID             0x54AC /* same ID as vendor nRF app       */
-#define EG_BLE_HEARTBEAT_FRAMES    20     /* resend every N frames (5 s @4fps) */
+#define EG_BLE_HEARTBEAT_FRAMES    20     /* resend every N frames (10 s @2 fps) */
 #define EG_OFMAP_DUMP_BYTES        19200  /* 30*40*16, covers all layouts    */
 
 #endif /* EDGEGUARD_APP_CONFIG_H */

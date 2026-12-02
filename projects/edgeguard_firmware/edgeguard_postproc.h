@@ -66,6 +66,14 @@ typedef struct {
   uint8_t min_hits;            /* frames before a track is confirmed */
   uint8_t max_missed;          /* frames before a track is dropped */
 
+  /* Static-object filter: a track whose centre stays within static_move_px
+   * of an anchor for static_frames matched frames is "static" (laptop, chair,
+   * poster). Static tracks are not visible, never count a crossing, and
+   * survive up to static_frames missed frames so a flickering object stays
+   * static. static_frames = 0 disables the filter. */
+  uint8_t static_frames;       /* e.g. 10 (5 s at 2 fps) */
+  int16_t static_move_px;      /* e.g. 3 */
+
   /* Virtual line */
   eg_line_orient_t line_orient;
   int16_t line_pos_px;         /* x for vertical line, y for horizontal */
@@ -81,6 +89,9 @@ typedef struct {
   uint8_t  missed;
   int8_t   side;               /* -1, +1, or 0 = not yet known */
   uint8_t  active;
+  int16_t  ax, ay;             /* static filter: anchor centre */
+  uint8_t  still;              /* matched frames within static_move_px of anchor */
+  uint8_t  is_static;
 } eg_track_t;
 
 typedef struct {
@@ -122,7 +133,7 @@ uint32_t eg_ofmap_offset(const eg_state_t *st, int row, int col, int ch);
  * Returns the number of new line crossings counted in this frame. */
 uint8_t eg_process_frame(eg_state_t *st, const volatile uint8_t *ofmap);
 
-/* Number of confirmed tracks currently visible. */
+/* Number of confirmed, non-static tracks currently visible. */
 uint8_t eg_visible_people(const eg_state_t *st);
 
 /* Integer IoU in percent (0..100); exposed for tests. */

@@ -11,3 +11,7 @@ test/test_postproc
 
 # Walk-test sessions from tools/live_web.py (frames + logs)
 walk_sessions/
+
+# Board-camera dataset recorded with tools/live_web.py (images; archive + commit
+# separately once reviewed, like datasets/mobile_160x120)
+dataset/

@@ -222,6 +222,8 @@ int main() {
   cfg.match_max_dist_px = EG_MATCH_MAX_DIST_PX;
   cfg.min_hits = EG_MIN_HITS;
   cfg.max_missed = EG_MAX_MISSED;
+  cfg.static_frames = EG_STATIC_FRAMES;
+  cfg.static_move_px = EG_STATIC_MOVE_PX;
   cfg.line_orient = EG_LINE_ORIENT;
   cfg.line_pos_px = EG_LINE_POS_PX;
   cfg.line_hysteresis_px = EG_LINE_HYSTERESIS_PX;

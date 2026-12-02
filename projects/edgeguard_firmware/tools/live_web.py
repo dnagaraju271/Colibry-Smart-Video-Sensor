@@ -11,6 +11,16 @@ Frames come over SPIS with the same SCU_CORE_MSG_0 handshake as
 capture_frames.py (all firmware modes do it, before inference, so the frame
 and the 'F' line that follows it on the UART belong together).
 
+Downloading a frame over SPIS takes ~1.5 s and the firmware waits for it, so
+while the preview streams the board runs at ~0.65 fps instead of 2 fps. The
+walk test therefore pauses the image stream (UART boxes only, board at full
+speed); the Live/Pause buttons do the same by hand.
+
+Dataset recording ("Record person frames" / "Record empty / no-person frames")
+saves each streamed frame to dataset/board_cam/{person,negative}/ with a .json
+sidecar holding the board's boxes for that frame (draft labels / hard
+negatives). Frames nearly identical to the last saved one are skipped.
+
 Run in the VM (the FTDI needs root):
     sudo ~/colibry-flash-env/bin/python tools/live_web.py
 then open http://<VM IP>:8000 . Ctrl+C stops it and lets the board run freely.
@@ -37,6 +47,8 @@ from eg_uart import FrameAssembler, clean_line, parse_line  # noqa: E402
 SCALE = 4
 LINE_X = 80          # EG_LINE_POS_PX
 ROOT = Path(__file__).resolve().parents[1]
+DATASET = ROOT / "dataset" / "board_cam"
+CLASSES = ("person", "negative")
 
 # Walk test script: (prompt, seconds, kind, expected (in, out) or None).
 # kind: 'empty' = nobody in view, 'walk_lr' / 'walk_rl' = one crossing,
@@ -70,6 +82,20 @@ def own(path: Path):
             pass
 
 
+def count_pngs(cls):
+    d = DATASET / cls
+    return sum(1 for _ in d.glob("*.png")) if d.is_dir() else 0
+
+
+def ensure_dir(d: Path):
+    if not d.is_dir():
+        d.mkdir(parents=True, exist_ok=True)
+        for q in (d, *d.parents):
+            if q == ROOT:
+                break
+            own(q)
+
+
 class State:
     def __init__(self):
         self.lock = threading.Lock()
@@ -86,6 +112,20 @@ class State:
         self.test = None             # dict while a walk test runs
         self.session = None          # Path of the current session dir
         self.files = {}
+        self.stream_on = True        # Live/Pause toggle on the page
+        self.streaming = False       # handshake currently armed
+        self.board_fps = 0.0
+        self.last_f_t = 0.0
+        self.record = None           # None | "person" | "negative"
+        self.rec_total = {c: count_pngs(c) for c in CLASSES}
+        self.rec_run = {c: 0 for c in CLASSES}
+        self.rec_skipped = 0
+        self.rec_last = {}           # class -> last saved frame (dedupe)
+        self.rec_pending = {}        # frame seq -> png path awaiting its boxes
+
+    def want_stream(self):
+        test_running = self.test is not None and self.test.get("kind") != "done"
+        return self.stream_on and not test_running
 
     # ---- session logging ---------------------------------------------------
     def log(self, name, obj):
@@ -100,9 +140,7 @@ class State:
 
     def start_session(self):
         p = ROOT / "walk_sessions" / time.strftime("%Y%m%d_%H%M%S")
-        (p / "frames").mkdir(parents=True, exist_ok=True)
-        for d in (p.parent, p, p / "frames"):
-            own(d)
+        ensure_dir(p)
         self.close_session()
         self.session = p
         return p
@@ -148,10 +186,22 @@ def spis_stream(args):
                 time.sleep(1)
                 continue
             n_words = (w * h + 3) // 4
-            S.spis_status = "streaming"
-            intf.mmap_write(msg, MSG_WAIT_IMAGE_READY)
+            S.streaming = False
             last = time.time()
             while not STOP.is_set():
+                if not S.want_stream():
+                    if S.streaming:            # releases the firmware if it is waiting
+                        intf.mmap_write(msg, MSG_NO_STREAMING)
+                        S.streaming = False
+                    S.spis_status = ("paused during walk test (board at full speed)" if S.test
+                                     else "paused (board at full speed)")
+                    time.sleep(0.1)
+                    last = time.time()
+                    continue
+                if not S.streaming:
+                    intf.mmap_write(msg, MSG_WAIT_IMAGE_READY)
+                    S.streaming = True
+                    last = time.time()
                 if intf.mmap_read(msg) != MSG_IMAGE_READY_FOR_DL:
                     if time.time() - last > 5:     # board rebooted / handshake lost
                         S.spis_status = "no frame for 5 s: re-syncing"
@@ -169,11 +219,8 @@ def spis_stream(args):
                     seq = S.frame_seq
                     S.spis_status = "streaming"
                 last = now
-                if S.test is not None and S.session is not None:
-                    p = S.session / "frames" / f"{seq:06d}.png"
-                    Image.fromarray(img, mode="L").save(p)
-                    own(p)
-                    S.log("frames.jsonl", {"t": now, "seq": seq, "mean": round(float(img.mean()), 1)})
+                if S.record:
+                    record_frame(S.record, img, seq, now, args.min_change)
     finally:
         # Release the firmware: it waits in the handshake while MSG is WAIT/READY.
         intf.mmap_write(msg, MSG_NO_STREAMING)
@@ -220,7 +267,39 @@ def publish_det(det):
     with S.lock:
         S.det = det
         S.det_seq = S.frame_seq          # the frame downloaded just before this F line
+        if S.last_f_t:
+            dt = det["t"] - S.last_f_t
+            if 0 < dt < 10:
+                S.board_fps = 0.8 * S.board_fps + 0.2 / dt if S.board_fps else 1.0 / dt
+        S.last_f_t = det["t"]
+        png = S.rec_pending.pop(S.det_seq, None)
     S.log("dets.jsonl", dict(det, seq=S.det_seq))
+    if png is not None:                  # sidecar: what the board detected on this frame
+        side = png.with_suffix(".json")
+        side.write_text(json.dumps({"board_frame": det["frame"], "boxes": det["boxes"],
+                                    "complete": det.get("complete", True)}))
+        own(side)
+
+
+# ---------------------------------------------------------------- dataset recording
+def record_frame(cls, img, seq, t, min_change):
+    last = S.rec_last.get(cls)
+    if last is not None and float(np.abs(img.astype(np.int16) - last).mean()) < min_change:
+        S.rec_skipped += 1
+        return
+    d = DATASET / cls
+    ensure_dir(d)
+    ts = time.strftime("%Y%m%d_%H%M%S", time.localtime(t)) + f"_{int(t * 1000) % 1000:03d}"
+    p = d / f"board_{ts}_{seq:06d}.png"
+    Image.fromarray(img, mode="L").save(p)
+    own(p)
+    with S.lock:
+        S.rec_last[cls] = img.astype(np.int16)
+        S.rec_total[cls] += 1
+        S.rec_run[cls] += 1
+        S.rec_pending[seq] = p
+        for k in [k for k in S.rec_pending if k < seq - 5]:   # no UART (stream mode): no sidecar
+            S.rec_pending.pop(k)
 
 
 # ---------------------------------------------------------------- walk test
@@ -263,14 +342,21 @@ except OSError:
 def render_png():
     with S.lock:
         img, seq, det, det_seq = S.frame, S.frame_seq, S.det, S.det_seq
-        if seq == S.png_seq:
+        paused = not S.streaming
+        key = (seq, det["frame"] if det else None, paused)
+        if key == S.png_seq:
             return S.png
     if img is None:
         return b""
     big = Image.fromarray(img, mode="L").resize((160 * SCALE, 120 * SCALE), Image.NEAREST).convert("RGB")
     d = ImageDraw.Draw(big)
     d.line([(LINE_X * SCALE, 0), (LINE_X * SCALE, 120 * SCALE)], fill=(255, 40, 40), width=3)
-    if det is not None and det_seq >= seq - 1:     # don't draw stale boxes
+    if paused:
+        d.rectangle([0, 120 * SCALE - 28, 640, 120 * SCALE], fill=(0, 0, 0))
+        d.text((8, 120 * SCALE - 24), "image paused (board at full speed) - boxes are live",
+               fill=(255, 200, 60), font=FONT_S)
+    # Streaming: only boxes that belong to this frame. Paused: the latest boxes.
+    if det is not None and (paused or det_seq >= seq - 1):
         for b in det["boxes"]:
             r = [b["x0"] * SCALE, b["y0"] * SCALE, b["x1"] * SCALE, b["y1"] * SCALE]
             d.rectangle(r, outline=(40, 255, 80), width=3)
@@ -281,7 +367,7 @@ def render_png():
     out = io.BytesIO()
     big.save(out, format="PNG")
     with S.lock:
-        S.png, S.png_seq = out.getvalue(), seq
+        S.png, S.png_seq = out.getvalue(), key
     return S.png
 
 
@@ -294,6 +380,10 @@ def state_json():
             "age": round(time.time() - S.frame_t, 1) if S.frame_t else None,
             "mean": round(float(img.mean()), 1) if img is not None else None,
             "fps": round(S.fps, 2),
+            "board_fps": round(S.board_fps, 2),
+            "stream_on": S.stream_on, "streaming": S.streaming,
+            "record": S.record, "rec_total": S.rec_total, "rec_run": S.rec_run,
+            "rec_skipped": S.rec_skipped, "dataset": str(DATASET.relative_to(ROOT)),
             "spis": S.spis_status, "uart": S.uart_status,
             "board_frame": S.det["frame"] if S.det else None,
             "in": S.det["in"] if S.det else None, "out": S.det["out"] if S.det else None,
@@ -346,6 +436,16 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/stop_test":
             S.test = None
             self.send(200, b"ok", "text/plain")
+        elif self.path.startswith("/preview/"):
+            S.stream_on = self.path.endswith("/on")
+            self.send(200, b"ok", "text/plain")
+        elif self.path.startswith("/record/"):
+            cls = self.path.rsplit("/", 1)[1]
+            S.record = cls if cls in CLASSES else None
+            if S.record:
+                S.stream_on = True          # recording needs frames
+                S.rec_last.pop(S.record, None)
+            self.send(200, b"ok", "text/plain")
         else:
             self.send(404, b"not found", "text/plain")
 
@@ -359,6 +459,8 @@ def main():
     ap.add_argument("--uart", default="/dev/ttyUSB2")
     ap.add_argument("--no-uart", action="store_true", help="preview only (stream mode)")
     ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--min-change", type=float, default=2.0,
+                    help="recording: skip a frame whose mean |difference| to the last saved one is below this")
     args = ap.parse_args()
 
     spis = threading.Thread(target=spis_loop, args=(args,), daemon=True)

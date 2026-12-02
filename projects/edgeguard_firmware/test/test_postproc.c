@@ -230,6 +230,36 @@ static void test_visible_count(void) {
   CHECK(eg_visible_people(&st) == 3, "visible=%u", eg_visible_people(&st));
 }
 
+/* Static-object filter: a laptop-like box that never moves stops being
+ * "visible" after static_frames and cannot count; a person walking past it is
+ * still counted; once the object starts moving it is dynamic again. */
+static void test_static_object(void) {
+  eg_state_t st;
+  int f;
+  printf("test_static_object\n");
+  setup(&st, EG_LAYOUT_HWC);
+  for (f = 0; f < 15; f++) {
+    clear_map(&st, map);
+    put_person(&st, map, 18.0f + (f % 2), 90.0f, 26.0f, 46.0f, 0.88f);   /* 1 px jitter */
+    eg_process_frame(&st, map);
+  }
+  CHECK(eg_visible_people(&st) == 0, "static object still visible: %u", eg_visible_people(&st));
+  for (f = 0; f < 10; f++) {                                            /* walker passes */
+    clear_map(&st, map);
+    put_person(&st, map, 18.0f, 90.0f, 26.0f, 46.0f, 0.88f);
+    put_person(&st, map, 20.0f + 13.0f * f, 50.0f, 22.0f, 60.0f, 0.9f);
+    eg_process_frame(&st, map);
+  }
+  CHECK(st.count_in == 1 && st.count_out == 0, "walker past static object: in=%u out=%u",
+        (unsigned)st.count_in, (unsigned)st.count_out);
+  for (f = 0; f < 8; f++) {                                             /* object moves off */
+    clear_map(&st, map);
+    put_person(&st, map, 18.0f + 16.0f * f, 90.0f, 26.0f, 46.0f, 0.88f);
+    eg_process_frame(&st, map);
+  }
+  CHECK(st.count_in == 2, "object that started moving not counted: in=%u", (unsigned)st.count_in);
+}
+
 int main(void) {
   test_empty();
   test_decode_accuracy();
@@ -243,6 +273,7 @@ int main(void) {
   test_dropouts_keep_id();
   test_layouts();
   test_visible_count();
+  test_static_object();
   if (failures) { printf("\n%d check(s) FAILED\n", failures); return 1; }
   printf("\nAll tests passed\n");
   return 0;
