@@ -9,8 +9,11 @@ bin/
 board_day_logs/
 test/test_postproc
 
-# Walk-test sessions from tools/live_web.py (frames + logs)
-walk_sessions/
+# Walk-test sessions from tools/live_web.py: the logs (UART, boxes, prompt
+# timestamps) are kept in git as evidence; snapshot PNGs stay local (archive
+# them per session in walk_sessions_archive/ if they are ever needed)
+walk_sessions/*/frames/
+walk_sessions/*/*.png
 
 # Board-camera dataset recorded with tools/live_web.py (images; archive + commit
 # separately once reviewed, like datasets/mobile_160x120)
