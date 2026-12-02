@@ -6,6 +6,6 @@
 #define EG_MODEL_NAME            "edgeguard_v2_uint8"
 #define EG_OUT_SCALE             0.102912106f
 #define EG_OUT_ZERO_POINT        177
-#define EG_OFMAP_LAYOUT          EG_LAYOUT_HWC
+#define EG_OFMAP_LAYOUT          EG_LAYOUT_HWC_PAD8
 
 #endif /* EDGEGUARD_MODEL_PARAMS_H */
