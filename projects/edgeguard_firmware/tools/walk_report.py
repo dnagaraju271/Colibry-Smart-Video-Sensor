@@ -25,18 +25,23 @@ from pathlib import Path
 # starting points for --replay:
 #   v0 (0a2c687): no static filter, containment 70
 #   v1 (ea81699): anchor static filter (3 px), containment 55   <- both walk sessions
-#   v2 (current app_config.h): window static filter relative to box size,
-#       containment 40, dead band 15, 2 frames per side, 2x size gate
+#   v2 (04707c9): window static filter relative to box size,
+#       containment 40, dead band 15, 2 frames per side, 2x size gate (w and h)
+#   v3 (current app_config.h): v2 static filter + containment 40, but v1-style
+#       counting (dead band 8, 1 frame per side) and a height-only 2x size gate:
+#       v2's counting rules missed 4 of 10 passes in the open-room session 212845
 COMMON = dict(score=50, match_iou=20, match_dist=30, min_hits=2, max_missed=3,
-              line=80, min_h=12, static_frames=10, static_px=3, static_refuse=0, still_zero_v=0, static_gate=0, jitter_damp=0, max_w=0)
+              line=80, min_h=12, static_frames=10, static_px=3, static_refuse=0, still_zero_v=0, static_gate=0, jitter_damp=0, gate_h_only=0, invert=0, min_travel=0, max_w=0)
 FIRMWARE = {
     "v0": dict(COMMON, hyst=6, contain=70, static_frames=0, static_mode=1, static_pct=0,
                side_confirm=1, size_gate=0),
     "v1": dict(COMMON, hyst=6, contain=55, static_mode=1, static_pct=0, side_confirm=1, size_gate=0),
     "v2": dict(COMMON, hyst=15, contain=40, static_mode=2, static_pct=50, static_refuse=0,
                side_confirm=2, size_gate=20),
+    "v3": dict(COMMON, hyst=8, contain=40, static_mode=2, static_pct=50, static_refuse=0,
+               side_confirm=1, size_gate=20, gate_h_only=1, min_travel=30),
 }
-BOARD = FIRMWARE["v2"]
+BOARD = FIRMWARE["v3"]
 # Keys: static_mode 1 = anchor (centre within static_px of where it stopped),
 # 2 = window (centre range over the still streak within max(static_px,
 # static_pct % of box width); a static track keeps that tolerance and only
@@ -90,6 +95,7 @@ class Track:
     tol: int = 0
     cand: int = 0
     cand_n: int = 0
+    bx: int = 0          # centre x where the track was born (min_travel)
 
     def set_box(self, b):
         self.box = b
@@ -157,6 +163,8 @@ class Tracker:
             return False
         tw, th = max(t.box[2] - t.box[0], 1), max(t.box[3] - t.box[1], 1)
         dw, dh = max(db[2] - db[0], 1), max(db[3] - db[1], 1)
+        if self.p.get("gate_h_only"):    # a walker's width swings 22..111 px, height doesn't
+            return th * 10 > g * dh or dh * 10 > g * th
         return tw * 10 > g * dw or dw * 10 > g * tw or th * 10 > g * dh or dh * 10 > g * th
 
     def predict(self, t):
@@ -223,12 +231,15 @@ class Tracker:
                 if s != 0 and t.cand_n >= p["side_confirm"]:
                     if t.side == 0:
                         t.side = s
+                    elif (s != t.side and t.hits >= p["min_hits"]
+                          and abs(t.cx - t.bx) < p.get("min_travel", 0)):
+                        pass            # not travelled far enough yet: keep the old side
                     elif s != t.side and t.hits >= p["min_hits"]:
                         self.events.append(dict(frame=self.frame, id=t.id, to=s, counted=not t.is_static,
                                                 from_cx=old_cx, cx=t.cx, w=db[2] - db[0], h=db[3] - db[1],
                                                 steps=steps, hits=t.hits))
                         if not t.is_static:
-                            if s > 0:
+                            if (s > 0) != bool(p.get("invert")):
                                 cin += 1
                             else:
                                 cout += 1
@@ -249,6 +260,7 @@ class Tracker:
                     t.set_box(db)
                     self.history.setdefault(t.id, []).append((self.frame, t.cx, t.cy, db[2] - db[0], db[3] - db[1]))
                     t.ax, t.ay = t.cx, t.cy
+                    t.bx = t.cx
                     t.mnx = t.mxx = t.cx
                     t.mny = t.mxy = t.cy
                     s = self.side_of(t.cx)

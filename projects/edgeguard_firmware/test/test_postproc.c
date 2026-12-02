@@ -187,27 +187,35 @@ static void test_fast_walker(void) {
   eg_state_t st;
   eg_config_t cfg;
   printf("test_fast_walker\n");
-  /* Default (side_confirm 2): two frames on each side are enough. */
-  setup(&st, EG_LAYOUT_HWC);
-  walk(&st, 40.0f, 120.0f, 5, NULL);            /* 40 60 | 80 | 100 120 */
-  CHECK(st.count_in == 1, "5-frame walker not counted: in=%u", (unsigned)st.count_in);
-  /* Only 3 frames (50 -> 80 -> 110): one frame per side. Counted only with
-   * side_confirm 1 - the price of the stricter default. */
+  /* Only 3 frames: 50 -> 80 -> 110 px, one frame per side: counted with the
+   * default side_confirm 1 (the open-room walk test needs this at 2 fps). */
   setup(&st, EG_LAYOUT_HWC);
   walk(&st, 50.0f, 110.0f, 3, NULL);
-  CHECK(st.count_in == 0, "3-frame walker counted with side_confirm 2: in=%u", (unsigned)st.count_in);
+  CHECK(st.count_in == 1, "fast walker not counted: in=%u", (unsigned)st.count_in);
+  /* With side_confirm 2 the same walker is not counted. */
   cfg = st.cfg;
-  cfg.side_confirm = 1;
+  cfg.side_confirm = 2;
   eg_init(&st, &cfg);
   walk(&st, 50.0f, 110.0f, 3, NULL);
-  CHECK(st.count_in == 1, "fast walker not counted with side_confirm 1: in=%u", (unsigned)st.count_in);
+  CHECK(st.count_in == 0, "3-frame walker counted with side_confirm 2: in=%u", (unsigned)st.count_in);
 }
 
-/* Box-centre jitter around the line by a box that flips between two sizes
- * (shelf next to the line) must not count. (It may still show as visible:
- * the flicker breaks the track's velocity prediction, so it keeps making new
- * short tracks; merging duplicates with EG_CONTAIN_PCT avoids that on the
- * real shelf.) */
+static void test_invert_direction(void) {
+  eg_state_t st;
+  eg_config_t cfg;
+  printf("test_invert_direction\n");
+  setup(&st, EG_LAYOUT_HWC);
+  cfg = st.cfg;
+  cfg.invert_direction = 1;
+  eg_init(&st, &cfg);
+  walk(&st, 20.0f, 140.0f, 10, NULL);          /* image left -> right */
+  CHECK(st.count_in == 0 && st.count_out == 1, "inverted: in=%u out=%u",
+        (unsigned)st.count_in, (unsigned)st.count_out);
+}
+
+/* A box that flips between two sizes straddling the line (70 <-> 90 px,
+ * beyond the +/-8 dead band) must not count: each short track it makes never
+ * travels min_travel_px. Without that rule it counted 15 times in 30 frames. */
 static void test_flicker_near_line(void) {
   eg_state_t st;
   int f;
@@ -215,8 +223,8 @@ static void test_flicker_near_line(void) {
   setup(&st, EG_LAYOUT_HWC);
   for (f = 0; f < 30; f++) {
     clear_map(&st, map);
-    if (f % 2) put_person(&st, map, 72.0f, 70.0f, 40.0f, 70.0f, 0.7f);
-    else       put_person(&st, map, 88.0f, 70.0f, 52.0f, 76.0f, 0.7f);
+    if (f % 2) put_person(&st, map, 70.0f, 70.0f, 40.0f, 70.0f, 0.7f);
+    else       put_person(&st, map, 90.0f, 70.0f, 52.0f, 76.0f, 0.7f);
     eg_process_frame(&st, map);
   }
   CHECK(st.count_in == 0 && st.count_out == 0, "flicker counted: in=%u out=%u",
@@ -305,6 +313,7 @@ int main(void) {
   test_visible_count();
   test_static_object();
   test_flicker_near_line();
+  test_invert_direction();
   if (failures) { printf("\n%d check(s) FAILED\n", failures); return 1; }
   printf("\nAll tests passed\n");
   return 0;

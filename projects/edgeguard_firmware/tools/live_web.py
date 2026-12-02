@@ -58,20 +58,20 @@ SCU_CORE_MSG1_OFFSET = 4             # SCU_CORE_MSG_1 = SCU_CORE_MSG_0 + 4
 EG_CMD_RESET_COUNTS = 0xEC0DE001     # must match main.c
 
 # Walk test script: (prompt, seconds, kind, expected (in, out) or None).
-# kind: 'empty' = nobody in view, 'walk_lr' / 'walk_rl' = one crossing,
-# 'sit' = one still person, 'leave', 'prep' = transition (reported, not scored).
-# Left/right are as seen on this page's image; the firmware counts a move to
-# the right side (+x) as 'in'.
+# Directions alternate, so each walk ends where the next one starts and nobody
+# has to cross the view between walks: every phase except 'prep' is scored.
+# Left/right are the WALKER'S OWN left/right; the firmware maps that to in/out
+# with EG_COUNT_INVERT (1: walking left -> right = in for a camera facing the
+# room). kind: 'empty' / 'wait' = nobody crossing, 'walk_lr' / 'walk_rl' = one
+# crossing, 'sit' = one still person, 'leave', 'prep' = transition (not scored).
 def walk_script():
-    s = [("STAND OUT OF VIEW", 20, "empty", (0, 0))]
+    s = [("STAND OUT OF VIEW", 20, "empty", (0, 0)),
+         ("GET READY: stand on YOUR LEFT side, just out of view", 10, "prep", None)]
     for i in (1, 2, 3):
-        s += [(f"GET READY {i}/3: go to the LEFT side, out of view "
-               "(don't cross the view to get there)", 12, "prep", None),
-              (f"WALK LEFT -> RIGHT NOW ({i}/3)", 12, "walk_lr", (1, 0))]
-    for i in (1, 2, 3):
-        s += [(f"GET READY {i}/3: go to the RIGHT side, out of view "
-               "(don't cross the view to get there)", 12, "prep", None),
-              (f"WALK RIGHT -> LEFT NOW ({i}/3)", 12, "walk_rl", (0, 1))]
+        s += [(f"WALK LEFT -> RIGHT NOW ({i}/3)", 12, "walk_lr", (1, 0)),
+              ("WAIT on your right, out of view", 8, "wait", (0, 0)),
+              (f"WALK RIGHT -> LEFT NOW ({i}/3)", 12, "walk_rl", (0, 1)),
+              ("WAIT on your left, out of view", 8, "wait", (0, 0))]
     s += [("GET READY: go to a seat in view", 15, "prep", None),
           ("SIT IN VIEW, DON'T MOVE", 30, "sit", (0, 0)),
           ("LEAVE VIEW", 10, "leave", None),
@@ -132,6 +132,7 @@ class State:
         self.cmd_reset = False       # send EG_CMD_RESET_COUNTS on the SPIS thread
         self.reset_seen_t = 0.0      # time the board confirmed (EG_COUNTS_RESET)
         self.snap_every = 10.0       # walk test: one snapshot every N s (0 = none)
+        self.fw_cfg = None           # board's EG_CFG boot line (tracker settings)
         self.last_snap = 0.0
 
     def test_running(self):
@@ -252,6 +253,15 @@ def spis_stream(args):
                     seq = S.frame_seq
                     S.spis_status = "snapshot" if snapshot else "streaming"
                 last = now
+                if snapshot and S.session is not None:      # keep walk-test snapshots
+                    d = S.session / "frames"
+                    ensure_dir(d)
+                    fp = d / f"{seq:06d}.png"
+                    Image.fromarray(img, mode="L").save(fp)
+                    own(fp)
+                    S.log("frames.jsonl", {"t": now, "seq": seq, "file": fp.name,
+                                           "phase": S.test.get("index") if S.test else None,
+                                           "mean": round(float(img.mean()), 1)})
                 if S.record:
                     record_frame(S.record, img, seq, now, args.min_change)
     finally:
@@ -288,6 +298,8 @@ def uart_loop(args):
                 S.log("uart.jsonl", {"t": now, "line": line})
                 if "COUNTS_RESET" in line:
                     S.reset_seen_t = now
+                if line.startswith("EG_CFG"):
+                    S.fw_cfg = line[len("EG_CFG"):].strip()
                 p = parse_line(line)
                 if p is None:
                     continue
@@ -426,6 +438,7 @@ def state_json():
             "reset_seen": (time.strftime("%H:%M:%S", time.localtime(S.reset_seen_t))
                            if S.reset_seen_t else None),
             "reset_pending": S.cmd_reset,
+            "fw_cfg": S.fw_cfg,
             "spis": S.spis_status, "uart": S.uart_status,
             "board_frame": S.det["frame"] if S.det else None,
             "in": S.det["in"] if S.det else None, "out": S.det["out"] if S.det else None,

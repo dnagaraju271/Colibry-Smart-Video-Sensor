@@ -43,8 +43,10 @@ void eg_default_config(eg_config_t *cfg) {
   cfg->static_pct         = 50;
   cfg->line_orient        = EG_LINE_VERTICAL;
   cfg->line_pos_px        = EG_IMG_W / 2;
-  cfg->line_hysteresis_px = 15;
-  cfg->side_confirm       = 2;
+  cfg->line_hysteresis_px = 8;
+  cfg->side_confirm       = 1;
+  cfg->min_travel_px      = 30;
+  cfg->invert_direction   = 0;
 }
 
 void eg_reset(eg_state_t *st) {
@@ -264,19 +266,17 @@ static void update_static(const eg_state_t *st, eg_track_t *t, int16_t box_w) {
   }
 }
 
-/* 2x size gate: a detection whose width or height differs from the track's
- * box by more than size_gate_x10/10 times is a different object (a face box
- * vs a full-body box of someone close to the camera). */
+/* Size gate: a detection whose HEIGHT differs from the track's box by more
+ * than size_gate_x10/10 times is a different object. Width is not compared:
+ * one walker's box width swings 22..111 px between frames (walk 212845), and
+ * the 04707c9 width gate split real walkers into new tracks. */
 static int size_jump(const eg_state_t *st, const eg_track_t *t, const eg_box_t *b) {
   int32_t g = st->cfg.size_gate_x10;
-  int32_t tw = t->box.x1 - t->box.x0, th = t->box.y1 - t->box.y0;
-  int32_t dw = b->x1 - b->x0, dh = b->y1 - b->y0;
+  int32_t th = t->box.y1 - t->box.y0, dh = b->y1 - b->y0;
   if (g == 0) return 0;
-  if (tw < 1) tw = 1;
   if (th < 1) th = 1;
-  if (dw < 1) dw = 1;
   if (dh < 1) dh = 1;
-  return tw * 10 > g * dw || dw * 10 > g * tw || th * 10 > g * dh || dh * 10 > g * th;
+  return th * 10 > g * dh || dh * 10 > g * th;
 }
 
 /* Where the track should be now: last position moved by its velocity for
@@ -360,13 +360,18 @@ static uint8_t update_tracks(eg_state_t *st) {
         else { tr->cand = s; tr->cand_n = 1; }
       }
       if (s != 0 && tr->cand_n >= st->cfg.side_confirm) {
+        int16_t pos = (st->cfg.line_orient == EG_LINE_VERTICAL) ? tr->cx : tr->cy;
+        int16_t travel = abs16((int16_t)(pos - tr->bx));
         if (tr->side == 0) {
           tr->side = s;                       /* first decided side */
-        } else if (s != tr->side && tr->hits >= st->cfg.min_hits) {
+        } else if (s != tr->side && tr->hits >= st->cfg.min_hits &&
+                   travel >= st->cfg.min_travel_px) {
           /* Confirmed track changed side: one crossing, counted once.
-           * A static object never counts (it cannot really cross). */
+           * A static object never counts (it cannot really cross). A track
+           * that has not travelled min_travel_px yet keeps its old side, so
+           * it still counts once it has (box flicker on the line never does). */
           if (!tr->is_static) {
-            if (s > 0) st->count_in++; else st->count_out++;
+            if ((s > 0) != (st->cfg.invert_direction != 0)) st->count_in++; else st->count_out++;
             crossings++;
           }
           tr->side = s;
@@ -397,6 +402,7 @@ static uint8_t update_tracks(eg_state_t *st) {
         if (st->next_id == 0) st->next_id = 1;
         set_track_box(tr, &st->dets[d]);
         tr->ax = tr->cx; tr->ay = tr->cy;
+        tr->bx = (st->cfg.line_orient == EG_LINE_VERTICAL) ? tr->cx : tr->cy;
         tr->mnx = tr->mxx = tr->cx;
         tr->mny = tr->mxy = tr->cy;
         tr->hits = 1;

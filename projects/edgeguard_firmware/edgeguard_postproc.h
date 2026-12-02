@@ -66,8 +66,9 @@ typedef struct {
   uint8_t min_hits;            /* frames before a track is confirmed */
   uint8_t max_missed;          /* frames before a track is dropped */
 
-  uint8_t size_gate_x10;       /* refuse a match whose box w or h changes more than
-                                  this/10 times (20 = 2x); 0 = off */
+  uint8_t size_gate_x10;       /* refuse a match whose box HEIGHT changes more than
+                                  this/10 times (20 = 2x); 0 = off. Width is not
+                                  used: a walker's width swings 22..111 px */
 
   /* Static-object filter: a track whose centre stays inside a window of
    * tol = max(static_move_px, static_pct % of box width) for static_frames
@@ -86,6 +87,9 @@ typedef struct {
   int16_t line_hysteresis_px;  /* dead band around the line */
   uint8_t side_confirm;        /* matched frames on a side before it counts as the
                                   track's side (before and after a crossing) */
+  int16_t min_travel_px;       /* a crossing needs the centre this far from where
+                                  the track was born (blocks box flicker on the line) */
+  uint8_t invert_direction;    /* 0: moving to +x (image right) = in; 1: = out */
 } eg_config_t;
 
 typedef struct {
@@ -102,6 +106,7 @@ typedef struct {
   int16_t  tol;                /* tolerance frozen when the track became static */
   uint8_t  still;              /* matched frames in the current still streak */
   uint8_t  is_static;
+  int16_t  bx;                 /* centre x (or y) where the track was born */
   int8_t   cand;               /* side seen in the latest frames ... */
   uint8_t  cand_n;             /* ... and for how many matched frames */
 } eg_track_t;
@@ -122,8 +127,8 @@ typedef struct {
   uint16_t next_id;
 
   /* Counting state */
-  uint32_t count_in;           /* crossings from side -1 to +1 */
-  uint32_t count_out;          /* crossings from side +1 to -1 */
+  uint32_t count_in;           /* crossings -1 -> +1 (+1 -> -1 if invert_direction) */
+  uint32_t count_out;          /* crossings +1 -> -1 (-1 -> +1 if invert_direction) */
   uint8_t  crossings_this_frame;
   uint32_t frame_index;
 } eg_state_t;

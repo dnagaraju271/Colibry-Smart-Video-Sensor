@@ -237,6 +237,8 @@ int main() {
   cfg.static_move_px = EG_STATIC_MOVE_PX;
   cfg.static_pct = EG_STATIC_PCT;
   cfg.side_confirm = EG_SIDE_CONFIRM_FRAMES;
+  cfg.min_travel_px = EG_MIN_TRAVEL_PX;
+  cfg.invert_direction = EG_COUNT_INVERT;
   cfg.line_orient = EG_LINE_ORIENT;
   cfg.line_pos_px = EG_LINE_POS_PX;
   cfg.line_hysteresis_px = EG_LINE_HYSTERESIS_PX;
@@ -285,6 +287,11 @@ int main() {
   printf("EdgeGuard person counter (mode %d, %d fps)\n", EG_MODE, EG_VIDEO_FPS);
   printf("model=%s line=%s@%dpx\n", EG_MODEL_NAME,
          EG_LINE_ORIENT == EG_LINE_VERTICAL ? "vertical" : "horizontal", EG_LINE_POS_PX);
+  /* Tracker settings, so a UART log says which firmware made it (walk_report --board) */
+  printf("EG_CFG hyst=%d confirm=%d travel=%d gate=%d contain=%d static=%d/%d%% dist=%d missed=%d invert=%d\n",
+         EG_LINE_HYSTERESIS_PX, EG_SIDE_CONFIRM_FRAMES, EG_MIN_TRAVEL_PX, EG_SIZE_GATE_X10,
+         EG_CONTAIN_PCT, EG_STATIC_FRAMES, EG_STATIC_PCT, EG_MATCH_MAX_DIST_PX, EG_MAX_MISSED,
+         EG_COUNT_INVERT);
 #if !EG_MODEL_PARAMS_GENERATED
   printf("WARNING: model_params.h is a placeholder; run tools/gen_model_params.py\n");
 #endif

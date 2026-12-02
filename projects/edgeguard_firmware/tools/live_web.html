@@ -65,7 +65,7 @@
       <div class="stale" id="stale">No frame yet</div>
     </div>
     <p class="note">160×120 frame scaled 4×. Red line: counting line at x = 80. Green: detections from the board (run mode).
-      Moving to the right side counts as <b>in</b>, to the left as <b>out</b>.</p>
+      <span id="dirnote">Direction: unknown until the board boots (EG_CFG line).</span></p>
   </div>
 
   <div style="display:grid; gap:16px; align-content:start">
@@ -108,8 +108,9 @@
         <button id="start">Start walk test</button>
         <button id="stop">Stop</button>
       </div>
-      <p class="note">About 4 minutes. A beep marks each new prompt. The image pauses during the test
-        so the board counts at its real 2 fps.</p>
+      <p class="note">About 5 minutes: 3 walks each way, alternating, so you never cross back through the view.
+        Left/right = <b>your own</b> left/right. A beep marks each new prompt. The image pauses during the test
+        (one snapshot every 10 s outside walks) so the board counts at its real 2 fps.</p>
     </div>
     <div class="panel">
       <h2>Record dataset</h2>
@@ -177,6 +178,11 @@ async function tick() {
     $("spis").textContent = st.spis; $("spis").className = st.spis === "streaming" ? "s-ok" : "s-warn";
     $("uart").textContent = st.uart; $("uart").className = st.uart.startsWith("run mode") ? "s-ok" : "s-warn";
     $("sess").textContent = st.session ?? "–";
+    if (st.fw_cfg) {
+      const inv = / invert=1/.test(" " + st.fw_cfg);
+      $("dirnote").textContent = (inv ? "Moving to the image LEFT counts as in (EG_COUNT_INVERT 1)." :
+        "Moving to the image RIGHT counts as in (EG_COUNT_INVERT 0).") + " Board: " + st.fw_cfg;
+    }
     $("cin").textContent = st.in ?? "–"; $("cout").textContent = st.out ?? "–";
     $("cvis").textContent = st.visible ?? "–";
     const stale = st.seq === 0 || (st.streaming && st.age > 4);

@@ -43,7 +43,10 @@
 #define EG_MATCH_MAX_DIST_PX       30
 #define EG_MIN_HITS                2
 #define EG_MAX_MISSED              3
-#define EG_SIZE_GATE_X10           20     /* refuse a track match if box w/h changes > 2x; 0 = off (was off) */
+#define EG_SIZE_GATE_X10           20     /* refuse a track match if box HEIGHT changes > 2x; 0 = off.
+                                             04707c9 also gated width: that split real walkers */
+#define EG_MIN_TRAVEL_PX           30     /* a crossing needs the centre 30 px from the track's birth
+                                             point: box flicker on the line never counts (new)  */
 
 /* ---- Static-object filter (laptop, chair, poster ...) ------------------ */
 #define EG_STATIC_FRAMES           10     /* still for 10 frames (5 s @2 fps) -> static; 0 = off */
@@ -55,8 +58,13 @@
 /* ---- Virtual counting line --------------------------------------------- */
 #define EG_LINE_ORIENT             EG_LINE_VERTICAL   /* people walk left<->right */
 #define EG_LINE_POS_PX             80                 /* middle of 160 px width  */
-#define EG_LINE_HYSTERESIS_PX      15     /* dead band +/-15 px (was 6: box jitter crossed it)   */
-#define EG_SIDE_CONFIRM_FRAMES     2      /* frames on a side before and after a crossing (was 1) */
+#define EG_LINE_HYSTERESIS_PX      8      /* dead band +/-8 px. History: 6 (ea81699), 15 (04707c9).
+                                             Open-room walk 212845: 15 + 2 frames/side counted
+                                             6/10 passes, 8 + 1 frame/side 10/10; 10 loses a walk */
+#define EG_SIDE_CONFIRM_FRAMES     1      /* frames on a side before/after a crossing (04707c9: 2) */
+#define EG_COUNT_INVERT            1      /* 1: moving to the image LEFT counts as "in". The camera
+                                             faces the room, so a person walking left -> right
+                                             (their own view) moves right -> left in the image */
 
 /* ---- Output / communication -------------------------------------------- */
 #define EG_PRINT_DETECTIONS        1      /* per-frame boxes on UART (debug) */
