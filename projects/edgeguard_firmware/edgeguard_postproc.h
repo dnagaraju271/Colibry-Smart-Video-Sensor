@@ -153,6 +153,10 @@ uint32_t eg_ofmap_offset(const eg_state_t *st, int row, int col, int ch);
  * Returns the number of new line crossings counted in this frame. */
 uint8_t eg_process_frame(eg_state_t *st, const volatile uint8_t *ofmap);
 
+/* A frame whose input may be incomplete (camera readout overlapped): no
+ * detections, tracks age by one frame as if nothing was detected. */
+uint8_t eg_process_skipped(eg_state_t *st);
+
 /* Number of confirmed, non-static tracks currently visible. */
 uint8_t eg_visible_people(const eg_state_t *st);
 

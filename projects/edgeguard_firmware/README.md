@@ -41,7 +41,11 @@ the FIFO overflow and ISP scaler error:
 | `edgeguard_postproc.c/.h` | Decode + NMS + tracker + line counter (pure C, host-testable) |
 | `app_config.h` | All settings: FPS, thresholds, line position, BLE |
 | `model_params.h` | Output quantization; **generated** by `tools/gen_model_params.py` |
-| `tools/capture_frames.py` | Save camera frames as PNG (dataset collection, no GUI needed) |
+| `tools/capture_frames.py` | Save camera frames as PNG (vendor handshake: the board waits for each frame) |
+| `tools/live_web.py` | Live viewer, walk test, dataset recorder (fast non-blocking preview) |
+| `tools/spis_fast.py` | Non-blocking preview protocol + big SPI transfers (checked against the SDK read) |
+| `tools/fps_bench.py` | Board fps / cut-frame / preview-speed sweep over camera frame rates |
+| `tools/walk_report.py` | Walk-test scoring and tracker replay (reads the board fps from the log) |
 | `tools/export_detector_int8.py` | Keras → uint8 TFLite (+ `nnpa-compiler`) |
 | `tools/gen_model_params.py` | TFLite → `model_params.h` |
 | `tools/calibrate_ofmap_layout.py` | Proves board inference = PC inference; finds output layout |
@@ -181,6 +185,25 @@ UART prints per frame: `F 12 dets=2 visible=2 in=3 out=1 total=4` plus boxes, an
 Pass condition: walk past N times in each direction and compare with the counter.
 Tune in `app_config.h`: `EG_LINE_ORIENT/EG_LINE_POS_PX` (where people walk),
 `EG_SCORE_THRESHOLD` (raise if false boxes, lower if missed people).
+
+### Frame rate and frame health
+
+`EG_VIDEO_FPS` is the boot frame rate; the PC can change it at run time
+(`EG_CMD_SET_FPS` in `SCU_CORE_MSG_1`; `live_web.py --fps N`). Tracker settings
+that are durations (`EG_STATIC_MS`, `EG_MAX_MISSED_MS`, `EG_SIDE_CONFIRM_MS`) are
+converted to frames at the current rate. CAMIF/ISP clocks are gated only during
+inference; the board deep-sleeps only before the next exposure starts. A frame
+whose readout may have overlapped the gating (exposure pin), or that raised an
+NNPA input-loader overflow / ISP size error, is skipped (`EG_SKIP`, tracker sees
+an empty frame). Every 10 frames:
+`EG_FRAME n received (camif img_count=..) fps=.. cam_missed=.. skipped=.. ovf=.. sizeerr=.. late=.. mean=.. top=.. mid=.. bot=..`
+(cumulative counters; `top/mid/bot` = mean of 10-row bands, a cut frame has a dark bottom band).
+
+```bash
+sudo ~/colibry-flash-env/bin/python tools/fps_bench.py            # live_web.py stopped
+```
+sweeps 2, 4, 5, 6, 8 fps: board fps with the preview off and on, skipped/late
+frames, brightness, preview speed; results in `bench_runs/<time>/`.
 
 ## Step 5: BLE
 

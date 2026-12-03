@@ -88,6 +88,7 @@
         <dt>Mean brightness</dt><dd id="mean">–</dd>
         <dt>Preview rate</dt><dd id="fps">–</dd>
         <dt>Board rate</dt><dd id="bfps">–</dd>
+        <dt>Camera</dt><dd id="cam">–</dd>
         <dt>SPIS</dt><dd id="spis">–</dd>
         <dt>UART</dt><dd id="uart">–</dd>
         <dt>Session</dt><dd id="sess">–</dd>
@@ -99,8 +100,8 @@
         <button class="ghost" id="live">Live</button>
         <button class="ghost" id="pause">Pause</button>
       </div>
-      <p class="note">Each streamed frame stalls the board ~1.5 s (2 fps → ~0.65 fps).
-        Pause to let it run at full speed: boxes and counts stay live over the UART.</p>
+      <p class="note" id="prevnote">Fast preview: the board copies each frame and carries on, so Live doesn't
+        slow it down. (Old firmware: each frame stalls the board ~1.5 s; Pause to let it run at full speed.)</p>
     </div>
     <div class="panel">
       <h2>Walk test</h2>
@@ -109,8 +110,9 @@
         <button id="stop">Stop</button>
       </div>
       <p class="note">About 5 minutes: 3 walks each way, alternating, so you never cross back through the view.
-        Left/right = <b>your own</b> left/right. A beep marks each new prompt. The image pauses during the test
-        (one snapshot every 10 s outside walks) so the board counts at its real 2 fps.</p>
+        Left/right = <b>your own</b> left/right. A beep marks each new prompt. With the fast preview the image
+        stays live and every frame is saved to the session; with old firmware it pauses (one snapshot every 10 s
+        outside walks) so the board counts at full speed.</p>
     </div>
     <div class="panel">
       <h2>Record dataset</h2>
@@ -161,11 +163,18 @@ async function tick() {
     $("mean").textContent = st.mean ?? "–";
     $("fps").textContent = st.streaming ? (st.fps ? st.fps + " fps" : "–") : "paused";
     $("bfps").textContent = st.board_fps ? st.board_fps + " fps" : "– (needs run mode)";
+    const fs = st.fw_stats;
+    $("cam").textContent = fs ? `${fs.fps} fps set · skipped ${fs.skipped} · late ${fs.late} · ovf ${fs.ovf}` +
+      ` · bottom rows ${fs.bot} vs middle ${fs.mid}` : "–";
+    $("cam").className = fs && (fs.skipped || fs.ovf || fs.sizeerr) ? "s-warn" : "";
+    $("prevnote").style.display = "block";
     const paused = !st.streaming && st.seq > 0;
     $("pausebar").classList.toggle("on", paused);
     $("pausesub").textContent = "Last frame " + (st.age ?? "–") + " s old. Boxes and counts are live (orange); the picture is not. " +
       (st.next_snap !== null ? (st.test && st.test.kind.startsWith("walk") ? "No snapshot during WALK phases." :
-        "Next snapshot in " + Math.ceil(st.next_snap) + " s.") : "Press Live to stream (slows the board to ~0.65 fps).");
+        "Next snapshot in " + Math.ceil(st.next_snap) + " s.") :
+        (st.fast ? "Press Live to stream (fast preview: the board is not slowed)." :
+                   "Press Live to stream (slows the board to ~0.65 fps)."));
     $("resetnote").textContent = st.reset_pending ? "Sending reset…" :
       (st.reset_seen ? "Board reset its counts at " + st.reset_seen + "." : "Every walk test also starts from 0.");
     $("live").classList.toggle("sel", st.stream_on); $("pause").classList.toggle("sel", !st.stream_on);
@@ -175,7 +184,8 @@ async function tick() {
     $("tP").textContent = st.rec_total.person; $("tN").textContent = st.rec_total.negative;
     $("rP").textContent = st.rec_run.person; $("rN").textContent = st.rec_run.negative;
     $("skip").textContent = st.rec_skipped; $("dsdir").textContent = st.dataset;
-    $("spis").textContent = st.spis; $("spis").className = st.spis === "streaming" ? "s-ok" : "s-warn";
+    $("spis").textContent = st.spis + (st.spis_tune ? " · " + st.spis_tune : "");
+    $("spis").className = st.spis === "streaming" ? "s-ok" : "s-warn";
     $("uart").textContent = st.uart; $("uart").className = st.uart.startsWith("run mode") ? "s-ok" : "s-warn";
     $("sess").textContent = st.session ?? "–";
     if (st.fw_cfg) {

@@ -27,9 +27,12 @@ from pathlib import Path
 #   v1 (ea81699): anchor static filter (3 px), containment 55   <- both walk sessions
 #   v2 (04707c9): window static filter relative to box size,
 #       containment 40, dead band 15, 2 frames per side, 2x size gate (w and h)
-#   v3 (current app_config.h): v2 static filter + containment 40, but v1-style
+#   v3 (4cd1d40): v2 static filter + containment 40, but v1-style
 #       counting (dead band 8, 1 frame per side) and a height-only 2x size gate:
 #       v2's counting rules missed 4 of 10 passes in the open-room session 212845
+#   v4 (current app_config.h): v3 with its frame counts set as durations
+#       (static 5 s, max missed 1.5 s, 0.5 s per side), turned into frames at
+#       the board's frame rate exactly like main.c apply_fps(). Same as v3 at 2 fps.
 COMMON = dict(score=50, match_iou=20, match_dist=30, min_hits=2, max_missed=3,
               line=80, min_h=12, static_frames=10, static_px=3, static_refuse=0, still_zero_v=0, static_gate=0, jitter_damp=0, gate_h_only=0, invert=0, min_travel=0, max_w=0)
 FIRMWARE = {
@@ -39,9 +42,54 @@ FIRMWARE = {
     "v2": dict(COMMON, hyst=15, contain=40, static_mode=2, static_pct=50, static_refuse=0,
                side_confirm=2, size_gate=20),
     "v3": dict(COMMON, hyst=8, contain=40, static_mode=2, static_pct=50, static_refuse=0,
-               side_confirm=1, size_gate=20, gate_h_only=1, min_travel=30),
+               side_confirm=1, size_gate=20, gate_h_only=1, min_travel=30, invert=1),
 }
-BOARD = FIRMWARE["v3"]
+FIRMWARE["v4"] = dict(FIRMWARE["v3"], static_ms=5000, missed_ms=1500, side_ms=500)
+BOARD = FIRMWARE["v4"]
+
+
+def frames_for_ms(ms, fps, hi=255):
+    """Same rounding as main.c frames_for_ms()."""
+    return max(1, min(hi, (ms * fps + 500) // 1000))
+
+
+def at_fps(p, fps):
+    """Settings given as durations (v4) -> frame counts at this frame rate."""
+    p = dict(p)
+    if "static_ms" in p:
+        p["static_frames"] = frames_for_ms(p["static_ms"], fps) if p["static_ms"] else 0
+    if "missed_ms" in p:
+        p["max_missed"] = frames_for_ms(p["missed_ms"], fps)
+    if "side_ms" in p:
+        p["side_confirm"] = frames_for_ms(p["side_ms"], fps)
+    return p
+
+
+def session_fps(session: Path):
+    """Board frame rate from the UART log: boot banner, EG_CFG or EG_FPS_SET
+    lines (the last one seen before the first test phase wins). Logs from
+    firmware before the fps option ran at 2 fps."""
+    import re
+    fps, first_phase = None, None
+    for ln in (session / "phases.jsonl").read_text().splitlines():
+        e = json.loads(ln)
+        if e["event"] == "phase":
+            first_phase = e["t"]
+            break
+    p = session / "uart.jsonl"
+    changes = []
+    for ln in (p.read_text().splitlines() if p.exists() else []):
+        d = json.loads(ln)
+        m = (re.search(r"EG_FPS_SET (\d+)", d["line"]) or re.search(r"EG_CFG .*fps=(\d+)", d["line"])
+             or re.search(r"person counter \(mode \d+, (\d+) fps\)", d["line"]))
+        if m:
+            changes.append((d["t"], int(m.group(1))))
+    before = [f for t, f in changes if first_phase is None or t <= first_phase]
+    during = {f for t, f in changes if first_phase is not None and t > first_phase}
+    fps = before[-1] if before else (changes[0][1] if changes else 2)
+    if during - {fps}:
+        print(f"WARNING: the frame rate changed during the session ({sorted(during)}); replay uses {fps} fps")
+    return fps
 # Keys: static_mode 1 = anchor (centre within static_px of where it stopped),
 # 2 = window (centre range over the still streak within max(static_px,
 # static_pct % of box width); a static track keeps that tolerance and only
@@ -419,12 +467,16 @@ def main():
     ap.add_argument("--replay", action="append", default=[],
                     help="k=v,... settings to replay, changed from --board (keys: " + ", ".join(BOARD) + "); repeatable")
     ap.add_argument("--events", action="store_true", help="list every crossing with its track")
-    ap.add_argument("--board", default="", help="firmware the session was recorded with: v0, v1, v2 "
-                    "(+ ',k=v' changes); default: current app_config.h (v2)")
+    ap.add_argument("--board", default="", help="firmware the session was recorded with: v0 .. v4 "
+                    "(+ ',k=v' changes); default: current app_config.h (v4)")
+    ap.add_argument("--fps", type=int, default=0, help="board frame rate (default: read from the UART log)")
     ap.add_argument("--mirror", action="store_true",
                     help="swap expected in/out: the walker's left/right was mirrored relative to the image")
     args = ap.parse_args()
-    board = parse_spec(args.board, BOARD)
+    fps = args.fps or session_fps(args.session)
+    board = at_fps(parse_spec(args.board, BOARD), fps)
+    print(f"board frame rate {fps} fps: static {board['static_frames']} frames, max missed "
+          f"{board['max_missed']}, {board['side_confirm']} frame(s) per side")
 
     phases, frames = load(args.session)
     if args.mirror:
@@ -451,9 +503,10 @@ def main():
     if args.events:
         print_events(frames, phases, board, "board settings")
     for spec in args.replay:
+        ps = at_fps(parse_spec(spec, board), fps)
         if args.events:
-            print_events(frames, phases, parse_spec(spec, board), spec)
-        r = replay(frames, parse_spec(spec, board))
+            print_events(frames, phases, ps, spec)
+        r = replay(frames, ps)
         report(phases, frames, [c[0] for c in r], [c[1] for c in r], [c[2] for c in r], f"REPLAY {spec}")
 
 

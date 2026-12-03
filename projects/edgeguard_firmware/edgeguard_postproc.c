@@ -425,6 +425,13 @@ uint8_t eg_process_frame(eg_state_t *st, const volatile uint8_t *ofmap) {
   return st->crossings_this_frame;
 }
 
+uint8_t eg_process_skipped(eg_state_t *st) {
+  st->n_dets = 0;
+  st->crossings_this_frame = update_tracks(st);
+  st->frame_index++;
+  return st->crossings_this_frame;
+}
+
 uint8_t eg_visible_people(const eg_state_t *st) {
   uint8_t t, n = 0;
   for (t = 0; t < EG_MAX_TRACKS; t++) {

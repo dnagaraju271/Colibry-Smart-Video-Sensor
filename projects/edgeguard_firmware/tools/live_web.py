@@ -7,15 +7,18 @@ and in/out counts parsed from the UART. The page also runs the walk test:
 big prompts with countdowns; every prompt, UART line and frame is logged to
 walk_sessions/<time>/ for tools/walk_report.py.
 
-Frames come over SPIS with the same SCU_CORE_MSG_0 handshake as
-capture_frames.py (all firmware modes do it, before inference, so the frame
-and the 'F' line that follows it on the UART belong together).
+Frames come over SPIS. With the current firmware (fast preview, protocol
+6 -> 11, tools/spis_fast.py) the board copies a frame to SRAM and carries on;
+the PC reads the copy with big SPI transfers (size checked against the SDK
+read at start-up). The board never waits, so Live stays on during the walk
+test. The copy carries the number of its 'F' UART line, so boxes are drawn
+on (and dataset sidecars written for) exactly the frame they belong to.
 
-Downloading a frame over SPIS takes ~1.5 s and the firmware waits for it, so
-while the preview streams the board runs at ~0.65 fps instead of 2 fps. The
-walk test therefore pauses the image stream (UART boxes only, board at full
-speed) and takes one snapshot every --test-snapshot-s seconds outside the WALK
-phases (each costs the board ~1.5 s); the Live/Pause buttons do the same by hand.
+Older firmware only knows the vendor handshake (5 -> 10, as capture_frames.py):
+the board waits ~1.5 s per frame (2 fps -> ~0.65 fps), so then the walk test
+pauses the image and takes one snapshot every --test-snapshot-s seconds
+outside the WALK phases. --legacy-spis forces that path; --test-pause keeps
+the snapshot behaviour with the fast firmware too.
 
 "Reset counts" (and every walk-test start) writes EG_CMD_RESET_COUNTS to
 SCU_CORE_MSG_1 over SPIS; the run firmware zeroes in/out on its next frame
@@ -47,7 +50,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from capture_frames import (CAMIF_IMG_SIZE_CFG_ADDR, INPUT_START_MADDR_ADDR,  # noqa: E402
                             MSG_IMAGE_READY_FOR_DL, MSG_NO_STREAMING, MSG_READ_REGISTER,
                             MSG_WAIT_IMAGE_READY, NNPA_MEM_BASE, descramble_nnpa_image)
-from eg_uart import FrameAssembler, clean_line, parse_line  # noqa: E402
+from eg_uart import FrameAssembler, clean_line, parse_line, parse_stats  # noqa: E402
+import spis_fast as FAST  # noqa: E402
 
 SCALE = 4
 LINE_X = 80          # EG_LINE_POS_PX
@@ -134,12 +138,20 @@ class State:
         self.snap_every = 10.0       # walk test: one snapshot every N s (0 = none)
         self.fw_cfg = None           # board's EG_CFG boot line (tracker settings)
         self.last_snap = 0.0
+        self.fast = False            # firmware answers the non-blocking preview
+        self.test_pause = False      # --test-pause: snapshots only during the walk test
+        self.spis_tune = None        # chosen SPI transfer size
+        self.frame_fno = None        # board 'F' number of the shown image (fast mode)
+        self.recent_dets = {}        # board frame number -> det (fast mode pairing)
+        self.fw_stats = None         # latest EG_FRAME health line
+        self.cmd_fps = None          # camera fps to send (EG_CMD_SET_FPS)
 
     def test_running(self):
         return self.test is not None and self.test.get("kind") != "done"
 
     def want_stream(self):
-        return self.stream_on and not self.test_running()
+        # The fast preview doesn't slow the board: keep it on during the walk test.
+        return self.stream_on and (not self.test_running() or (self.fast and not self.test_pause))
 
     def snapshot_due(self):
         """Walk test: one frame every snap_every s, never during a WALK phase."""
@@ -185,12 +197,111 @@ def spis_loop(args):
         print(S.spis_status)
 
 
+def show_frame(img, now, last, snapshot, fno=None):
+    """Publish a downloaded frame; save it for the walk test / dataset."""
+    with S.lock:
+        S.fps = 0.8 * S.fps + 0.2 / max(now - last, 1e-3) if S.frame_seq else 0.0
+        S.frame, S.frame_t, S.frame_fno = img, now, fno
+        S.frame_seq += 1
+        seq = S.frame_seq
+        S.spis_status = "snapshot" if snapshot else "streaming"
+    if S.session is not None and (snapshot or S.test_running()):   # walk test: keep every frame
+        d = S.session / "frames"
+        ensure_dir(d)
+        fp = d / f"{seq:06d}.png"
+        Image.fromarray(img, mode="L").save(fp)
+        own(fp)
+        S.log("frames.jsonl", {"t": now, "seq": seq, "board_frame": fno, "file": fp.name,
+                               "phase": S.test.get("index") if S.test else None,
+                               "mean": round(float(img.mean()), 1)})
+    if S.record:
+        record_frame(S.record, img, fno if fno is not None else seq, now, args_min_change[0])
+
+
+args_min_change = [2.0]
+
+
+def send_commands(intf):
+    """One pending command per call; the board consumes MSG_1 once per frame."""
+    if not (S.cmd_reset or S.cmd_fps):
+        return
+    if intf.mmap_read(FAST.SCU_CORE_MSG1) != 0:
+        return                                   # previous command not taken yet
+    if S.cmd_reset:
+        intf.mmap_write(FAST.SCU_CORE_MSG1, EG_CMD_RESET_COUNTS)
+        S.cmd_reset = False
+        S.log("phases.jsonl", {"t": time.time(), "event": "counts_reset_sent"})
+    elif S.cmd_fps:
+        intf.mmap_write(FAST.SCU_CORE_MSG1, FAST.EG_CMD_SET_FPS | S.cmd_fps)
+        S.log("phases.jsonl", {"t": time.time(), "event": "fps_sent", "fps": S.cmd_fps})
+        S.cmd_fps = None
+
+
+def spis_fast_loop(intf, args):
+    """Non-blocking preview. Returns False if the firmware doesn't support it."""
+    pv = FAST.Preview(intf)
+    S.spis_status = "checking for the fast-preview firmware"
+    if not pv.wait_frame(timeout=3.0):
+        pv.release()
+        S.spis_status = "old firmware: vendor handshake (board waits ~1.5 s per frame)"
+        print(S.spis_status)
+        return False
+    S.spis_status = "checking SPI transfer sizes"
+    best, rows = FAST.autotune(intf, intf.mmap_read(FAST.SCU_CORE_MSG2), chunks=(64, 256, 1200, 4800),
+                               repeats=2, log=print)
+    pv.freq, pv.chunk = best[0], best[1]
+    S.spis_tune = (f"{best[1]} words/transfer: {best[2] * 1000:.0f} ms/frame "
+                   f"(SDK {rows[0]['seconds'] * 1000:.0f} ms)")
+    print("SPIS:", S.spis_tune)
+    S.fast = True
+    if args.fps:
+        S.cmd_fps = args.fps
+    last = last_req = time.time()
+    while not STOP.is_set():
+        send_commands(intf)
+        walking = S.test_running() and S.test.get("kind", "").startswith("walk")
+        snapshot = not S.want_stream() and not walking and S.snapshot_due()
+        if not S.want_stream() and not snapshot:
+            if pv.requested or S.streaming:
+                pv.release()
+                S.streaming = False
+            S.spis_status = "paused (board at full speed)"
+            time.sleep(0.1)
+            last = time.time()
+            continue
+        S.streaming = True
+        if not pv.requested:
+            pv.request()
+            last_req = time.time()
+        if not pv.ready():
+            if time.time() - last_req > 2:     # board rebooted: it cleared MSG_0
+                pv.request()
+                last_req = time.time()
+                S.spis_status = "no frame for 2 s: asking again"
+            time.sleep(0.002)
+            continue
+        raw, fno = pv.fetch()
+        if snapshot:
+            pv.release()
+            S.streaming = False
+            S.last_snap = time.time()
+        else:
+            pv.request()                       # the board copies the next frame meanwhile
+            last_req = time.time()
+        now = time.time()
+        show_frame(FAST.descramble(raw), now, last, snapshot, fno)
+        last = now
+    return True
+
+
 def spis_stream(args):
     sys.path.append(str(Path(args.sdk) / "riscv_runtime" / "tools"))
     from colibry_interfaces.colibry_spis_api import Colibry_spis_api
     intf = Colibry_spis_api(freq=args.freq, channel=2, p=args.p, api_test=False)
     msg = intf.SCU_CORE_MSG0_ADDR
     try:
+        if not args.legacy_spis and spis_fast_loop(intf, args):
+            return
         while not STOP.is_set():
             S.spis_status = "waiting for firmware (register access)"
             t0 = time.time()
@@ -210,10 +321,7 @@ def spis_stream(args):
             S.streaming = False
             last = time.time()
             while not STOP.is_set():
-                if S.cmd_reset:
-                    intf.mmap_write(msg + SCU_CORE_MSG1_OFFSET, EG_CMD_RESET_COUNTS)
-                    S.cmd_reset = False
-                    S.log("phases.jsonl", {"t": time.time(), "event": "counts_reset_sent"})
+                send_commands(intf)
                 walking = S.test_running() and S.test.get("kind", "").startswith("walk")
                 # a pending snapshot is cancelled when a WALK phase starts
                 snapshot = not S.want_stream() and not walking and (
@@ -245,25 +353,8 @@ def spis_stream(args):
                 else:
                     intf.mmap_write(msg, MSG_WAIT_IMAGE_READY)
                 now = time.time()
-                img = descramble_nnpa_image(raw, h, w)
-                with S.lock:
-                    S.fps = 0.8 * S.fps + 0.2 / max(now - last, 1e-3) if S.frame_seq else 0.0
-                    S.frame, S.frame_t = img, now
-                    S.frame_seq += 1
-                    seq = S.frame_seq
-                    S.spis_status = "snapshot" if snapshot else "streaming"
+                show_frame(descramble_nnpa_image(raw, h, w), now, last, snapshot)
                 last = now
-                if snapshot and S.session is not None:      # keep walk-test snapshots
-                    d = S.session / "frames"
-                    ensure_dir(d)
-                    fp = d / f"{seq:06d}.png"
-                    Image.fromarray(img, mode="L").save(fp)
-                    own(fp)
-                    S.log("frames.jsonl", {"t": now, "seq": seq, "file": fp.name,
-                                           "phase": S.test.get("index") if S.test else None,
-                                           "mean": round(float(img.mean()), 1)})
-                if S.record:
-                    record_frame(S.record, img, seq, now, args.min_change)
     finally:
         # Release the firmware: it waits in the handshake while MSG is WAIT/READY.
         intf.mmap_write(msg, MSG_NO_STREAMING)
@@ -300,6 +391,9 @@ def uart_loop(args):
                     S.reset_seen_t = now
                 if line.startswith("EG_CFG"):
                     S.fw_cfg = line[len("EG_CFG"):].strip()
+                stats = parse_stats(line)
+                if stats:
+                    S.fw_stats = stats
                 p = parse_line(line)
                 if p is None:
                     continue
@@ -313,23 +407,32 @@ def uart_loop(args):
 def publish_det(det):
     with S.lock:
         S.det = det
-        S.det_seq = S.frame_seq          # the frame downloaded just before this F line
+        S.det_seq = S.frame_seq          # legacy: the frame downloaded just before this F line
+        S.recent_dets[det["frame"]] = det
+        for k in [k for k in S.recent_dets if k < det["frame"] - 40]:
+            S.recent_dets.pop(k)
         if S.last_f_t:
             dt = det["t"] - S.last_f_t
             if 0 < dt < 10:
                 S.board_fps = 0.8 * S.board_fps + 0.2 / dt if S.board_fps else 1.0 / dt
         S.last_f_t = det["t"]
-        png = S.rec_pending.pop(S.det_seq, None)
+        png = S.rec_pending.pop(det["frame"] if S.fast else S.det_seq, None)
     S.log("dets.jsonl", dict(det, seq=S.det_seq))
-    if png is not None:                  # sidecar: what the board detected on this frame
-        side = png.with_suffix(".json")
-        side.write_text(json.dumps({"board_frame": det["frame"], "boxes": det["boxes"],
-                                    "complete": det.get("complete", True)}))
-        own(side)
+    if png is not None:
+        write_sidecar(png, det)
+
+
+def write_sidecar(png, det):
+    """What the board detected on this frame (draft labels / hard negatives)."""
+    side = png.with_suffix(".json")
+    side.write_text(json.dumps({"board_frame": det["frame"], "boxes": det["boxes"],
+                                "complete": det.get("complete", True)}))
+    own(side)
 
 
 # ---------------------------------------------------------------- dataset recording
 def record_frame(cls, img, seq, t, min_change):
+    """seq: board frame number (fast preview) or download number (legacy)."""
     last = S.rec_last.get(cls)
     if last is not None and float(np.abs(img.astype(np.int16) - last).mean()) < min_change:
         S.rec_skipped += 1
@@ -344,9 +447,13 @@ def record_frame(cls, img, seq, t, min_change):
         S.rec_last[cls] = img.astype(np.int16)
         S.rec_total[cls] += 1
         S.rec_run[cls] += 1
-        S.rec_pending[seq] = p
+        det = S.recent_dets.get(seq) if S.fast else None
+        if det is None:                  # boxes not on the UART yet: write when they arrive
+            S.rec_pending[seq] = p
         for k in [k for k in S.rec_pending if k < seq - 5]:   # no UART (stream mode): no sidecar
             S.rec_pending.pop(k)
+    if det is not None:
+        write_sidecar(p, det)
 
 
 # ---------------------------------------------------------------- walk test
@@ -390,7 +497,8 @@ def render_png():
     with S.lock:
         img, seq, det, det_seq = S.frame, S.frame_seq, S.det, S.det_seq
         paused = not S.streaming
-        key = (seq, det["frame"] if det else None, paused)
+        own_det = S.recent_dets.get(S.frame_fno) if S.fast and S.frame_fno is not None else None
+        key = (seq, det["frame"] if det else None, paused, own_det is not None)
         if key == S.png_seq:
             return S.png
     if img is None:
@@ -402,9 +510,14 @@ def render_png():
         d.rectangle([0, 120 * SCALE - 30, 640, 120 * SCALE], fill=(0, 0, 0))
         d.text((8, 120 * SCALE - 26), "IMAGE PAUSED - orange boxes are LIVE, drawn on this OLD image",
                fill=(255, 170, 40), font=FONT)
-    # Streaming: only boxes that belong to this frame. Paused: the latest boxes.
-    if det is not None and (paused or det_seq >= seq - 1):
-        for b in det["boxes"]:
+    # Streaming: only boxes that belong to this frame (fast preview: matched by
+    # the board frame number). Paused: the latest boxes, in orange.
+    if S.fast and not paused:
+        boxes = own_det["boxes"] if own_det else []
+    else:
+        boxes = det["boxes"] if det is not None and (paused or det_seq >= seq - 1) else []
+    if det is not None:
+        for b in boxes:
             r = [b["x0"] * SCALE, b["y0"] * SCALE, b["x1"] * SCALE, b["y1"] * SCALE]
             col = (255, 150, 30) if paused else (40, 255, 80)   # orange: not this image's boxes
             d.rectangle(r, outline=col, width=3)
@@ -439,6 +552,8 @@ def state_json():
                            if S.reset_seen_t else None),
             "reset_pending": S.cmd_reset,
             "fw_cfg": S.fw_cfg,
+            "fast": S.fast, "spis_tune": S.spis_tune, "fw_stats": S.fw_stats,
+            "frame_fno": S.frame_fno,
             "spis": S.spis_status, "uart": S.uart_status,
             "board_frame": S.det["frame"] if S.det else None,
             "in": S.det["in"] if S.det else None, "out": S.det["out"] if S.det else None,
@@ -522,9 +637,16 @@ def main():
     ap.add_argument("--min-change", type=float, default=2.0,
                     help="recording: skip a frame whose mean |difference| to the last saved one is below this")
     ap.add_argument("--test-snapshot-s", type=float, default=10.0,
-                    help="walk test: one image every N s outside WALK phases (0 = none)")
+                    help="walk test with --test-pause or old firmware: one image every N s outside WALK phases")
+    ap.add_argument("--test-pause", action="store_true",
+                    help="pause the image during the walk test even with the fast preview")
+    ap.add_argument("--legacy-spis", action="store_true",
+                    help="use the vendor handshake (board waits for each download)")
+    ap.add_argument("--fps", type=int, default=0, help="set the camera frame rate at start (EG_CMD_SET_FPS)")
     args = ap.parse_args()
     S.snap_every = args.test_snapshot_s
+    S.test_pause = args.test_pause
+    args_min_change[0] = args.min_change
 
     spis = threading.Thread(target=spis_loop, args=(args,), daemon=True)
     spis.start()

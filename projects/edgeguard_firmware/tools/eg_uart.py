@@ -12,6 +12,8 @@ Lines understood (see main.c postprocess_and_report):
     F <frame> dets=<n> visible=<n> in=<n> out=<n> total=<n>
       box <i>: x=<x0>..<x1> y=<y0>..<y1> score=<pct>%
     CROSSING +<n> -> in=<n> out=<n>
+    EG_FRAME <n> received (camif img_count=<n>) fps=<n> cam_missed=<n> skipped=<n>
+      ovf=<n> sizeerr=<n> late=<n> mean=<n> top=<n> mid=<n> bot=<n>   (parse_stats)
 """
 import re
 
@@ -23,6 +25,20 @@ _SP = r"[ `]"
 F_RE = re.compile(r"^[F\x06]" + _SP + _NUM + (_SP + r"\S*?" + _EQ + _NUM) * 5)
 BOX_RE = re.compile(r"ox" + _SP + _NUM + r"[:z]" + _SP + r"[x8]" + _EQ + _NUM + _DOT2 + _NUM +
                     _SP + r"[y9]" + _EQ + _NUM + _DOT2 + _NUM + _SP + r"\S*?" + _EQ + _NUM)
+
+
+STATS_KEYS = ("frame", "fps", "cam_missed", "skipped", "ovf", "sizeerr", "late", "mean", "top", "mid", "bot")
+STATS_RE = re.compile(r"EG_FRAME" + _SP + _NUM + r".*?fps" + _EQ + _NUM + "".join(
+    _SP + k + _EQ + _NUM for k in ("cam_missed", "skipped", "ovf", "sizeerr", "late", "mean", "top", "mid", "bot")))
+
+
+def parse_stats(line: str):
+    """EG_FRAME health line (every 10 frames, cumulative counters) -> dict or None."""
+    m = STATS_RE.search(line)
+    if not m:
+        return None
+    v = [fix_num(g) for g in m.groups()]
+    return None if None in v else dict(zip(STATS_KEYS, v))
 
 
 def clean_line(raw: bytes) -> str:
