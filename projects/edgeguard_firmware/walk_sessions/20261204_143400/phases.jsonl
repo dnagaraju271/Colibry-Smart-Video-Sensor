@@ -1,0 +1,21 @@
+{"t": 1796391240.7620442, "event": "test_start", "script": [["STAND OUT OF VIEW", 20, "empty", [0, 0]], ["GET READY: stand on YOUR LEFT side, just out of view", 10, "prep", null], ["WALK LEFT -> RIGHT NOW (1/3)", 12, "walk_lr", [1, 0]], ["WAIT on your right, out of view", 8, "wait", [0, 0]], ["WALK RIGHT -> LEFT NOW (1/3)", 12, "walk_rl", [0, 1]], ["WAIT on your left, out of view", 8, "wait", [0, 0]], ["WALK LEFT -> RIGHT NOW (2/3)", 12, "walk_lr", [1, 0]], ["WAIT on your right, out of view", 8, "wait", [0, 0]], ["WALK RIGHT -> LEFT NOW (2/3)", 12, "walk_rl", [0, 1]], ["WAIT on your left, out of view", 8, "wait", [0, 0]], ["WALK LEFT -> RIGHT NOW (3/3)", 12, "walk_lr", [1, 0]], ["WAIT on your right, out of view", 8, "wait", [0, 0]], ["WALK RIGHT -> LEFT NOW (3/3)", 12, "walk_rl", [0, 1]], ["WAIT on your left, out of view", 8, "wait", [0, 0]], ["GET READY: go to a seat in view", 15, "prep", null], ["SIT IN VIEW, DON'T MOVE", 30, "sit", [0, 0]], ["LEAVE VIEW", 10, "leave", null], ["STAND OUT OF VIEW (final check)", 15, "empty", [0, 0]]]}
+{"t": 1796391241.1577177, "event": "counts_reset_sent"}
+{"t": 1796391245.8092585, "event": "phase", "index": 0, "prompt": "STAND OUT OF VIEW", "kind": "empty", "seconds": 20, "expected": [0, 0]}
+{"t": 1796391265.8582501, "event": "phase", "index": 1, "prompt": "GET READY: stand on YOUR LEFT side, just out of view", "kind": "prep", "seconds": 10, "expected": null}
+{"t": 1796391275.8870564, "event": "phase", "index": 2, "prompt": "WALK LEFT -> RIGHT NOW (1/3)", "kind": "walk_lr", "seconds": 12, "expected": [1, 0]}
+{"t": 1796391287.9314983, "event": "phase", "index": 3, "prompt": "WAIT on your right, out of view", "kind": "wait", "seconds": 8, "expected": [0, 0]}
+{"t": 1796391295.9467866, "event": "phase", "index": 4, "prompt": "WALK RIGHT -> LEFT NOW (1/3)", "kind": "walk_rl", "seconds": 12, "expected": [0, 1]}
+{"t": 1796391307.9933712, "event": "phase", "index": 5, "prompt": "WAIT on your left, out of view", "kind": "wait", "seconds": 8, "expected": [0, 0]}
+{"t": 1796391316.002892, "event": "phase", "index": 6, "prompt": "WALK LEFT -> RIGHT NOW (2/3)", "kind": "walk_lr", "seconds": 12, "expected": [1, 0]}
+{"t": 1796391328.0489414, "event": "phase", "index": 7, "prompt": "WAIT on your right, out of view", "kind": "wait", "seconds": 8, "expected": [0, 0]}
+{"t": 1796391336.060528, "event": "phase", "index": 8, "prompt": "WALK RIGHT -> LEFT NOW (2/3)", "kind": "walk_rl", "seconds": 12, "expected": [0, 1]}
+{"t": 1796391348.0681393, "event": "phase", "index": 9, "prompt": "WAIT on your left, out of view", "kind": "wait", "seconds": 8, "expected": [0, 0]}
+{"t": 1796391356.083202, "event": "phase", "index": 10, "prompt": "WALK LEFT -> RIGHT NOW (3/3)", "kind": "walk_lr", "seconds": 12, "expected": [1, 0]}
+{"t": 1796391368.1252167, "event": "phase", "index": 11, "prompt": "WAIT on your right, out of view", "kind": "wait", "seconds": 8, "expected": [0, 0]}
+{"t": 1796391376.1403701, "event": "phase", "index": 12, "prompt": "WALK RIGHT -> LEFT NOW (3/3)", "kind": "walk_rl", "seconds": 12, "expected": [0, 1]}
+{"t": 1796391388.1875188, "event": "phase", "index": 13, "prompt": "WAIT on your left, out of view", "kind": "wait", "seconds": 8, "expected": [0, 0]}
+{"t": 1796391396.202404, "event": "phase", "index": 14, "prompt": "GET READY: go to a seat in view", "kind": "prep", "seconds": 15, "expected": null}
+{"t": 1796391411.2160983, "event": "phase", "index": 15, "prompt": "SIT IN VIEW, DON'T MOVE", "kind": "sit", "seconds": 30, "expected": [0, 0]}
+{"t": 1796391441.255451, "event": "phase", "index": 16, "prompt": "LEAVE VIEW", "kind": "leave", "seconds": 10, "expected": null}
+{"t": 1796391451.2893043, "event": "phase", "index": 17, "prompt": "STAND OUT OF VIEW (final check)", "kind": "empty", "seconds": 15, "expected": [0, 0]}
+{"t": 1796391466.3049407, "event": "test_end"}
