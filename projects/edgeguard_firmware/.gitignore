@@ -1,0 +1,20 @@
+# Keep the delivered EdgeGuard model in git (the repository ignores model files by default)
+!models/edgeguard_v2.keras
+!models/edgeguard_v2_uint8.tflite
+!models/edgeguard_v2_uint8.tflite.nnpa
+
+# Build outputs and board-session logs stay local
+build/
+bin/
+board_day_logs/
+test/test_postproc
+
+# Walk-test sessions from tools/live_web.py: the logs (UART, boxes, prompt
+# timestamps) are kept in git as evidence; snapshot PNGs stay local (archive
+# them per session in walk_sessions_archive/ if they are ever needed)
+walk_sessions/*/frames/
+walk_sessions/*/*.png
+
+# Board-camera dataset recorded with tools/live_web.py (images; archive + commit
+# separately once reviewed, like datasets/mobile_160x120)
+dataset/

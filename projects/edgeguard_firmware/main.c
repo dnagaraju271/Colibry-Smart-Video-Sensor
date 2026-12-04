@@ -1,0 +1,594 @@
+/*
+ * EdgeGuard — person detection, tracking and line counting on ColibryNPU
+ * (Colibry Tiny Evalboard + PAG7920LT camera + nRF52832 BLE).
+ *
+ * Firmware flow (ASYGN Phase 2 mission book, section 8):
+ *   1. Acquisition + inference : camera -> CAMIF -> ISP -> NNPA input, NNPA runs
+ *   2. Filtering               : confidence threshold + NMS          (RISC-V)
+ *   3. Tracking                : unique ID per person                (RISC-V)
+ *   4. Counting                : virtual line crossings, both ways   (RISC-V)
+ *   5. Communication           : UART log, USER LED blink, BLE beacon
+ *
+ * The camera/NNPA/BLE sequence follows the SDK example 40_video_numbers_ble,
+ * which is the vendor's known-working camera -> NNPA -> BLE path. The PC image
+ * streaming handshake (SCU_CORE_MSG_0) is kept so the vendor script
+ * stream_img_spi.py and tools/capture_frames.py work with this firmware.
+ */
+#include <stdio.h>
+#include "chip.h"
+#include "colibry_drivers.h"
+#include "colibry_board.hpp"
+
+#include "app_config.h"
+#include "edgeguard_postproc.h"
+#include "model_params.h"
+
+/* SCU_CORE_MSG_0 handshake values (must match the PC streaming scripts).
+ * 5 -> 10 is the vendor protocol (stream_img_spi.py, capture_frames.py): the
+ *   board WAITS until the PC has read the frame from NNPA memory (~1.5 s).
+ * 6 -> 11 is the EdgeGuard preview protocol (live_web.py, fps_bench.py): the
+ *   board copies the frame to an SRAM buffer (~1 ms), writes its address to
+ *   SCU_CORE_MSG_2 and the number of the 'F' line that follows to
+ *   SCU_CORE_MSG_3, sets 11 and carries on. The PC reads the copy while the
+ *   board runs; the board refills the buffer only after the PC writes 6 again. */
+enum app_messages {MSG_NO_STREAMING = 0,
+                   MSG_READ_REGISTER = 3,
+                   MSG_WAIT_IMAGE_READY = 5,
+                   MSG_WAIT_IMAGE_COPY = 6,
+                   MSG_IMAGE_READY_FOR_DL = 10,
+                   MSG_IMAGE_COPIED = 11};
+
+/* SCU_CORE_MSG_1: commands from the PC over SPIS (tools/live_web.py). The
+ * firmware clears the register after acting on it. */
+#define EG_CMD_RESET_COUNTS  0xEC0DE001u
+#define EG_CMD_SET_FPS       0xEC0DF000u   /* | fps (1..30): camera frame rate */
+
+extern const int __sram_user_start;
+extern const int __sram_buffer_size;
+const int sram_buffers_size = (int)&__sram_buffer_size;
+
+volatile uint8_t image_received = 0;
+volatile uint8_t nnpa_inference_done = 0;
+volatile uint8_t camera_img_start_dio = CAM_PDWN_IRQ_DIO;
+/* Rising edges of the camera's exposure pin (GPIO1 'LED expo', high while the
+ * sensor exposes; the frame is read out after it falls). Counted in the port
+ * IRQ so the main loop knows whether the next frame is already under way. */
+volatile uint32_t eg_pin_rises = 0;
+
+ColibryBoard colibryBoard;
+static eg_state_t eg;
+static uint8_t eg_fps = EG_VIDEO_FPS;
+static uint32_t eg_heartbeat_frames = 1;
+
+/* Preview copy for the PC (protocol 6 -> 11), 16-byte aligned like NNPA words */
+static uint32_t eg_preview[EG_IMG_W * EG_IMG_H / 4] __attribute__((aligned(16)));
+
+/* Input-path health, cumulative since boot (printed on EG_FRAME lines) */
+static uint32_t st_cam_missed, st_skipped, st_ovf, st_size_err, st_late;
+
+/////////////////////////////////////////////////////////////////////////////
+//  IRQ handlers
+/////////////////////////////////////////////////////////////////////////////
+volatile uint32_t eg_irq_dma = 0, eg_irq_nnpa = 0, eg_irq_port = 0, eg_dma_bits = 0;
+
+irq_handler_t dma_irq_handler(void) {
+  // Clear EVERY pending DMA channel, not only the SPIS one. The vendor example
+  // also clears the image-RX channel (1); an uncleared channel re-enters this
+  // handler forever and freezes the CPU as soon as the first frame arrives.
+  uint32_t st = DMA_reg->dma_int_status.word;
+  eg_irq_dma++;
+  eg_dma_bits |= st;
+  DMA_reg->dma_int_clear.word = st;
+  if (st & (1 << EG_SPIS_DMA_CHANNEL)) {
+    spis_burst_finalize();
+  }
+}
+
+irq_handler_t i2cm_irq_handler(void) {
+}
+
+irq_handler_t nnpa_irq_handler(void) {
+  eg_irq_nnpa++;
+  if (NNPA_reg->nnpa_int_status.fields.evt_data_loaded) {
+    image_received = 1;
+    NNPA_reg->nnpa_int_clear.word = EVT_DATA_LOADED_MASK;
+  }
+  else if (NNPA_reg->nnpa_int_status.fields.evt_exec_end) {
+    nnpa_inference_done = 1;
+    NNPA_reg->nnpa_int_clear.word = EVT_EXEC_END_MASK;
+  }
+}
+
+irq_handler_t port_irq_handler() {
+  eg_irq_port++;
+  eg_pin_rises++;
+  colibryPORT->dio_int_clear(camera_img_start_dio);
+}
+
+/////////////////////////////////////////////////////////////////////////////
+//  Helpers
+/////////////////////////////////////////////////////////////////////////////
+static volatile uint8_t *nnpa_input_ptr(void) {
+  return (volatile uint8_t *)(NNPAMEM_BASE_ADDR +
+                              NNPA_NBYTE_PER_MEM_WORD * NNPA_reg->input_start_maddr.word);
+}
+
+/* Frame-time dependent settings: keep the same durations at any frame rate.
+ * (Distances in pixels - dead band, match distance, min travel - do not
+ * depend on the frame rate.) */
+static uint32_t frames_for_ms(uint32_t ms, uint32_t max) {
+  uint32_t n = (ms * eg_fps + 500) / 1000;
+  if (n < 1) n = 1;
+  if (n > max) n = max;
+  return n;
+}
+
+static void apply_fps(void) {
+  eg.cfg.static_frames = EG_STATIC_MS ? (uint8_t)frames_for_ms(EG_STATIC_MS, 255) : 0;
+  eg.cfg.max_missed = (uint8_t)frames_for_ms(EG_MAX_MISSED_MS, 255);
+  eg.cfg.side_confirm = (uint8_t)frames_for_ms(EG_SIDE_CONFIRM_MS, 255);
+  eg_heartbeat_frames = frames_for_ms(EG_BLE_HEARTBEAT_MS, 100000);
+}
+
+/* Brightness of the frame in NNPA input memory: whole image (every 4th
+ * word), top 10 rows, middle 10 rows, bottom 10 rows. The NNPA input layout
+ * keeps image row r in bytes [r*160, r*160+160) (pixels interleaved within a
+ * row), so row bands are contiguous. A cut frame shows up as a bottom band
+ * much darker than the middle, or as NNPA input-loader / ISP size errors. */
+static void frame_means(uint32_t m[4]) {
+  const volatile uint32_t *w = (const volatile uint32_t *)nnpa_input_ptr();
+  const uint32_t row_w = EG_IMG_W / 4, band = 10 * row_w;
+  const uint32_t start[3] = {0, (EG_IMG_H / 2 - 5) * row_w, (EG_IMG_H - 10) * row_w};
+  uint32_t i, b, s = 0, v;
+  for (i = 0; i < EG_IMG_W * EG_IMG_H / 4; i += 4) {
+    v = w[i];
+    s += (v & 0xFF) + ((v >> 8) & 0xFF) + ((v >> 16) & 0xFF) + (v >> 24);
+  }
+  m[0] = s / (EG_IMG_W * EG_IMG_H / 4);
+  for (b = 0; b < 3; b++) {
+    s = 0;
+    for (i = start[b]; i < start[b] + band; i++) {
+      v = w[i];
+      s += (v & 0xFF) + ((v >> 8) & 0xFF) + ((v >> 16) & 0xFF) + (v >> 24);
+    }
+    m[b + 1] = s / (band * 4);
+  }
+}
+
+static uint8_t pc_downloading(void) {
+  return colibrySCU->regmap->scu_core_msg_0.word == MSG_IMAGE_COPIED;
+}
+
+static uint8_t frame_landed(void) {
+  return image_received || NNPA_reg->nnpa_int_status.fields.evt_data_loaded;
+}
+
+/* Commands from the PC (SCU_CORE_MSG_1), handled between frames */
+static void handle_pc_commands(void) {
+  uint32_t c = colibrySCU->regmap->scu_core_msg_1.word;
+  if (c == 0) return;
+  if (c == EG_CMD_RESET_COUNTS) {
+    eg_reset_counts(&eg);
+    printf("EG_COUNTS_RESET\n");
+  } else if ((c & 0xFFFFFF00u) == EG_CMD_SET_FPS && (c & 0xFF) >= 1 && (c & 0xFF) <= 30) {
+    eg_fps = (uint8_t)(c & 0xFF);
+    colibryBoard.startVideoMode(eg_fps);
+    apply_fps();
+    printf("EG_FPS_SET %u static=%u missed=%u\n", (unsigned)eg_fps,
+           (unsigned)eg.cfg.static_frames, (unsigned)eg.cfg.max_missed);
+  }
+  colibrySCU->regmap->scu_core_msg_1.word = 0;
+}
+
+static volatile uint8_t *nnpa_output_ptr(void) {
+  return (volatile uint8_t *)(NNPAMEM_BASE_ADDR +
+                              NNPA_NBYTE_PER_MEM_WORD * NNPA_reg->ofmap_start_maddr.word);
+}
+
+static void print_nnpa_info(void) {
+  printf("EG_NNPA model_size=%u input_size=%u data_size=%u ifmap=0x%08x ofmap=0x%08x "
+         "input_addr=%u output_addr=%u\n",
+         NNPA_reg->rd_model_size.word, NNPA_reg->rd_input_size.word,
+         NNPA_reg->rd_data_size.word, NNPA_reg->rd_ifmap_size.word,
+         NNPA_reg->rd_ofmap_size.word, NNPA_reg->input_start_maddr.word,
+         NNPA_reg->ofmap_start_maddr.word);
+}
+
+#if EG_MODE == EG_MODE_CALIBRATE
+/* Hex dump in a format parsed by tools/calibrate_ofmap_layout.py */
+static void hex_dump(const char *tag, volatile const uint8_t *p, uint32_t n) {
+  uint32_t i;
+  printf("%s_BEGIN %u\n", tag, (unsigned)n);
+  for (i = 0; i < n; i++) {
+    printf("%02x", p[i]);
+    if ((i & 63) == 63) { printf("\n"); printf_flush(); }
+  }
+  printf("\n%s_END\n", tag);
+  printf_flush();
+}
+#endif
+
+static void ble_send_counts(void) {
+#if EG_BLE_ENABLE
+  static uint8_t seq = 0;
+  uint32_t in = eg.count_in, out = eg.count_out;
+  /* 8 payload bytes (nRF app maximum): id(2) seq(1) in(2) out(2) visible(1) */
+  colibryBoard.spim0_tx_buff[0] = APP_SPI_RF_BRIDGE_OPCODE;
+  colibryBoard.spim0_tx_buff[1] = EG_BLE_DEMO_ID & 0xFF;
+  colibryBoard.spim0_tx_buff[2] = (EG_BLE_DEMO_ID >> 8) & 0xFF;
+  colibryBoard.spim0_tx_buff[3] = seq++;
+  colibryBoard.spim0_tx_buff[4] = in & 0xFF;
+  colibryBoard.spim0_tx_buff[5] = (in >> 8) & 0xFF;
+  colibryBoard.spim0_tx_buff[6] = out & 0xFF;
+  colibryBoard.spim0_tx_buff[7] = (out >> 8) & 0xFF;
+  colibryBoard.spim0_tx_buff[8] = eg_visible_people(&eg);
+  colibryBoard.spim0_exchange(9);
+#endif
+}
+
+static void __attribute__((unused)) postprocess_and_report(void) {
+  static uint32_t frames_since_ble = 0;
+  static uint8_t led_on = 0;
+  uint8_t crossed, i;
+
+  NNPA_reg->nnpa_control.fields.cpu_mem_access = 1;
+  crossed = eg_process_frame(&eg, nnpa_output_ptr());
+
+  /* USER LED: on for one frame after each counted crossing (step 4 check) */
+  if (led_on) { USER_LED_OFF(); led_on = 0; }
+  if (crossed) { USER_LED_ON(); led_on = 1; }
+
+#if EG_PRINT_DETECTIONS
+  printf("F %u dets=%u visible=%u in=%u out=%u total=%u\n",
+         (unsigned)eg.frame_index, eg.n_dets, eg_visible_people(&eg),
+         (unsigned)eg.count_in, (unsigned)eg.count_out,
+         (unsigned)(eg.count_in + eg.count_out));
+  for (i = 0; i < eg.n_dets; i++) {
+    printf("  box %u: x=%d..%d y=%d..%d score=%u%%\n", i,
+           eg.dets[i].x0, eg.dets[i].x1, eg.dets[i].y0, eg.dets[i].y1,
+           (unsigned)(eg.dets[i].score * 100 / 255));
+  }
+#else
+  (void)i;
+#endif
+  if (crossed) {
+    printf("CROSSING +%u -> in=%u out=%u\n", crossed,
+           (unsigned)eg.count_in, (unsigned)eg.count_out);
+  }
+
+  frames_since_ble++;
+  if (crossed || frames_since_ble >= eg_heartbeat_frames) {
+    ble_send_counts();
+    frames_since_ble = 0;
+  }
+  printf_flush();
+}
+
+/////////////////////////////////////////////////////////////////////////////
+//  Main
+/////////////////////////////////////////////////////////////////////////////
+int main() {
+  enum {WAIT_IMG_START, RECEIVING_IMG, RUN_INFERENCE, POST_PROC} main_state;
+  uint8_t frame_pin_checked = 0, frame_pin_ok = 0;
+  uint32_t frames_received = 0;
+  uint32_t rises_at_land = 0, last_cam_count = 0;
+  uint8_t skip_frame = 0, skip_next = 0, print_stats = 0;
+  uint32_t means[4] = {0, 0, 0, 0};
+  uint32_t nb_sram_buffers_used;
+  board_init_cfg_t board_init_cfg;
+  eg_config_t cfg;
+
+  COLIBRY_DRIVERS_INIT();
+
+  board_init_cfg.vdd_setting = EG_CHIP_VDD_VOLTAGE;
+  board_init_cfg.hfclk_freq_mhz = EG_HFCLK_FREQUENCY_MHZ;
+  board_init_cfg.apb_clk_fdiv = EG_APB_CLK_DIV;
+  board_init_cfg.nnpa_clk_fdiv = 1;
+  board_init_cfg.spis_enable = 1;        // needed for PC image streaming
+  board_init_cfg.spim_rf_enable = 1;     // SPI link to the nRF52832 (BLE)
+  board_init_cfg.spim_acc_enable = 0;
+  board_init_cfg.spis_dma_channel = EG_SPIS_DMA_CHANNEL;
+  board_init_cfg.spim0_csn_margin = 300;
+  colibryBoard.global_init(board_init_cfg);
+
+  colibrySCU->regmap->scu_core_msg_0.word = MSG_NO_STREAMING;
+  colibrySCU->regmap->scu_core_msg_1.word = 0;
+
+  // nRF: disable its low-frequency clock output (saves power)
+  colibryBoard.spim0_tx_buff[0] = APP_SPI_LFCLK_DIS_OPCODE;
+  colibryBoard.spim0_exchange(1);
+
+  // Load the model (.nnpa) from external flash into the NNPA
+  colibryBoard.copy_bitstream_to_mem(EG_BITSTREAM_FLASH_ADDR, NNPAMEM_BASE_ADDR);
+  if (colibryBoard.check_nnpa_bitstream())
+    exit(1);
+  colibryBoard.nnpa_allocate_buffers();
+  print_nnpa_info();
+
+  // Post-processing setup
+  eg_default_config(&cfg);
+  cfg.out_scale = EG_OUT_SCALE;
+  cfg.out_zero_point = EG_OUT_ZERO_POINT;
+  cfg.layout = EG_OFMAP_LAYOUT;
+  cfg.score_threshold = EG_SCORE_THRESHOLD;
+  cfg.nms_iou_pct = EG_NMS_IOU_PCT;
+  cfg.contain_pct = EG_CONTAIN_PCT;
+  cfg.min_box_h_px = EG_MIN_BOX_H_PX;
+  cfg.match_iou_pct = EG_MATCH_IOU_PCT;
+  cfg.match_max_dist_px = EG_MATCH_MAX_DIST_PX;
+  cfg.min_hits = EG_MIN_HITS;
+  cfg.max_missed = 3;                /* set from EG_MAX_MISSED_MS by apply_fps() */
+  cfg.size_gate_x10 = EG_SIZE_GATE_X10;
+  cfg.static_frames = 10;            /* set from EG_STATIC_MS by apply_fps()     */
+  cfg.static_move_px = EG_STATIC_MOVE_PX;
+  cfg.static_pct = EG_STATIC_PCT;
+  cfg.side_confirm = 1;              /* set from EG_SIDE_CONFIRM_MS by apply_fps() */
+  cfg.min_travel_px = EG_MIN_TRAVEL_PX;
+  cfg.invert_direction = EG_COUNT_INVERT;
+  cfg.line_orient = EG_LINE_ORIENT;
+  cfg.line_pos_px = EG_LINE_POS_PX;
+  cfg.line_hysteresis_px = EG_LINE_HYSTERESIS_PX;
+  eg_init(&eg, &cfg);
+  apply_fps();                       /* static / missed / heartbeat in frames */
+
+  // Power optimisation (same as vendor example). The external flash is no
+  // longer needed once the model is in NNPA memory.
+  colibryPORT->regmap->port_lfxo_cfg.word = LFXO_MODE_OFF;
+  colibryBoard.extflash_power_disable();
+  colibryBoard.configure_lowpower_io();
+  colibrySCU->regmap->scu_periph_clk_en.word = SCU_APB_CLK_EN_MASK | SCU_DMA_CLK_EN_MASK |
+    SCU_UART_CLK_EN_MASK | SCU_CAMIF_CLK_EN_MASK | SCU_ISP_CLK_EN_MASK | SCU_DBGM_CLK_EN_MASK |
+    SCU_NNPA_CLK_EN_MASK | SCU_PORT_CLK_EN_MASK | SCU_SPIS_CLK_EN_MASK | SCU_SPIM0_CLK_EN_MASK;
+  nb_sram_buffers_used = ((uint32_t) &__sram_user_start - 0x10000000) / sram_buffers_size + 1;
+  colibrySCU->regmap->sram_cuts_pd_ctrl.word = (uint32_t) ~((1 << nb_sram_buffers_used) - 1);
+
+  USER_LED_ON(); colibrySCU->delay_ms(200); USER_LED_OFF();
+
+  // Camera. Earlier project tests found the sensor rail must be enabled
+  // explicitly on this board before camera_init().
+  colibryBoard.sensors_power_enable();
+  colibrySCU->delay_ms(5);
+  printf("EG_DIAG 0 before camera_init\n"); printf_flush();
+  colibryBoard.camera_init(EG_IMG_W, EG_IMG_H, EG_CAMERA_ONCHIP_MCLK, eg_fps);
+  printf("EG_DIAG 1 after camera_init irq dma=%u(bits 0x%x) nnpa=%u port=%u\n", (unsigned)eg_irq_dma,
+         (unsigned)eg_dma_bits, (unsigned)eg_irq_nnpa, (unsigned)eg_irq_port);
+  printf_flush();
+
+  NNPA_reg->nnpa_int_en.word = EVT_EXEC_END_MASK | EVT_DATA_LOADED_MASK;
+  if (colibryBoard.camera_model == HM0360 || colibryBoard.camera_model == EIS316 ||
+      colibryBoard.camera_model == PAG7920LT)
+    camera_img_start_dio = CAM_PDWN_IRQ_DIO;
+  else
+    camera_img_start_dio = CAM_VSYNC_DIO;
+  colibryPORT->dio_cfg_in_pd(camera_img_start_dio);
+
+#if EG_BLE_ENABLE
+  colibryBoard.spim0_tx_buff[0] = APP_SPI_ADV_START_OPCODE;
+  colibryBoard.spim0_exchange(1);
+#endif
+
+  colibrySCU->delay_ms(100);
+  USER_LED_ON(); colibrySCU->delay_ms(200); USER_LED_OFF();
+
+  printf("--------------------------------------------\n");
+  printf("EdgeGuard person counter (mode %d, %d fps)\n", EG_MODE, eg_fps);
+  printf("model=%s line=%s@%dpx\n", EG_MODEL_NAME,
+         EG_LINE_ORIENT == EG_LINE_VERTICAL ? "vertical" : "horizontal", EG_LINE_POS_PX);
+  /* Tracker settings, so a UART log says which firmware made it (walk_report --board) */
+  printf("EG_CFG hyst=%d confirm=%u travel=%d gate=%d contain=%d static=%u/%d%% dist=%d missed=%u invert=%d fps=%u\n",
+         EG_LINE_HYSTERESIS_PX, (unsigned)eg.cfg.side_confirm, EG_MIN_TRAVEL_PX, EG_SIZE_GATE_X10,
+         EG_CONTAIN_PCT, (unsigned)eg.cfg.static_frames, EG_STATIC_PCT, EG_MATCH_MAX_DIST_PX,
+         (unsigned)eg.cfg.max_missed, EG_COUNT_INVERT, (unsigned)eg_fps);
+#if !EG_MODEL_PARAMS_GENERATED
+  printf("WARNING: model_params.h is a placeholder; run tools/gen_model_params.py\n");
+#endif
+  printf("--------------------------------------------\n");
+  printf_flush();
+
+  main_state = WAIT_IMG_START;
+  printf("EG_DIAG A0 irq dma=%u(bits 0x%x) nnpa=%u port=%u\n", (unsigned)eg_irq_dma,
+         (unsigned)eg_dma_bits, (unsigned)eg_irq_nnpa, (unsigned)eg_irq_port);
+  printf_flush();
+  printf("EG_DIAG A camif_cnt=%u\n", (unsigned)CAMIF_reg->camif_img_count.fields.img_count);
+  printf_flush();
+  colibryBoard.startVideoMode(eg_fps);
+  printf("EG_DIAG B after startVideoMode\n");
+  printf_flush();
+
+  while (1) {
+    if (main_state == WAIT_IMG_START) {
+      if (frame_pin_ok) {
+        /* Deep sleep (PLL off) only while nothing can be streaming in: no frame
+         * has landed, the next exposure has not started since the last frame
+         * landed (its readout follows the exposure), and the PC is not reading
+         * the preview copy (the SPIS DMA needs clocks). Otherwise poll in
+         * RECEIVING_IMG with clocks on. Old loop: slept until the pin was high,
+         * which at 4 fps could sleep through a readout and cut the frame. */
+        while (!frame_landed() && eg_pin_rises == rises_at_land && !pc_downloading()) {
+          colibryBoard.enter_low_power(LOW_POWER_CLOCK_OFF_MODE);
+        }
+      }
+      else if (!frame_pin_checked) {
+        // First frame: check the frame-start pin with a timeout instead of
+        // sleeping on it forever. If it never rises, run without it.
+        uint32_t ms = 0;
+        while (colibryPORT->dio_in_val_get(camera_img_start_dio) == 0 && ms < EG_FRAME_PIN_TIMEOUT_MS) {
+          colibrySCU->delay_ms(1);
+          ms++;
+          if ((ms % 250) == 0) {
+            printf("EG_DIAG C irq dma=%u(0x%x) nnpa=%u port=%u\n", (unsigned)eg_irq_dma, (unsigned)eg_dma_bits,
+                   (unsigned)eg_irq_nnpa, (unsigned)eg_irq_port);
+            printf("EG_DIAG C %ums pin=%u camif_cnt=%u camif_int=0x%x isp_int=0x%x nnpa_int=0x%x\n",
+                   (unsigned)ms, (unsigned)colibryPORT->dio_in_val_get(camera_img_start_dio),
+                   (unsigned)CAMIF_reg->camif_img_count.fields.img_count,
+                   (unsigned)CAMIF_reg->camif_int_status.word, (unsigned)ISP_reg->isp_int_status.word,
+                   (unsigned)NNPA_reg->nnpa_int_status.word);
+            printf_flush();
+          }
+        }
+        frame_pin_checked = 1;
+        frame_pin_ok = (ms < EG_FRAME_PIN_TIMEOUT_MS);
+        printf("EG_DIAG frame-start pin %u %s after %u ms\n", (unsigned)camera_img_start_dio,
+               frame_pin_ok ? "rose" : "never rose: no clock gating, no deep sleep", (unsigned)ms);
+        printf_flush();
+        if (frame_pin_ok) {             // count every exposure start from now on
+          colibryPORT->dio_int_clear(camera_img_start_dio);
+          colibryPORT->dio_int_rise_en_set(camera_img_start_dio);
+        }
+      }
+      CAMERA_API_CALL(colibryBoard.camera_model, clearFrameStartIrq());
+      main_state = RECEIVING_IMG;
+    }
+    else if (main_state == RECEIVING_IMG) {
+      // The ISP streams the frame into the NNPA input buffer. Poll the IRQ flag
+      // and the status bit, with a timeout that prints the pipeline state.
+      uint32_t ms = 0, nst, cam;
+      while (!frame_landed() && ms < EG_FRAME_TIMEOUT_MS) {
+        colibrySCU->delay_ms(1);
+        ms++;
+      }
+      if (!frame_landed()) {
+        printf("EG_DIAG no frame in %u ms: camif img_count=%u int=0x%08x fifo=0x%08x | isp int=0x%08x status=0x%08x | "
+               "nnpa int=0x%08x status=0x%08x | pin=%u\n",
+               (unsigned)ms, (unsigned)CAMIF_reg->camif_img_count.fields.img_count,
+               (unsigned)CAMIF_reg->camif_int_status.word, (unsigned)CAMIF_reg->camif_data_fifo_status.word,
+               (unsigned)ISP_reg->isp_int_status.word, (unsigned)ISP_reg->isp_status.word,
+               (unsigned)NNPA_reg->nnpa_int_status.word, (unsigned)NNPA_reg->nnpa_status.word,
+               (unsigned)colibryPORT->dio_in_val_get(camera_img_start_dio));
+        printf_flush();
+        rises_at_land = eg_pin_rises;   // don't deep-sleep on a stale edge count
+        main_state = WAIT_IMG_START;
+        continue;
+      }
+      NNPA_reg->nnpa_int_clear.word = EVT_DATA_LOADED_MASK;
+      image_received = 0;
+      rises_at_land = eg_pin_rises;
+      frames_received++;
+
+      /* Input-path health since the previous frame. An input-loader overflow
+       * or ISP size error means the frame that just landed may be incomplete:
+       * it is still run through the NNPA (that frees the input buffer) but not
+       * used for tracking. The CAMIF frame counter (10 bits) shows camera
+       * frames the board did not process. */
+      nst = NNPA_reg->nnpa_int_status.word;
+      if (nst & EVT_INPUT_LOADER_OVF_MASK) { st_ovf++; skip_frame = 1; }
+      if (nst & EVT_ISP_SIZE_ERR_MASK)     { st_size_err++; skip_frame = 1; }
+      NNPA_reg->nnpa_int_clear.word = nst & (EVT_INPUT_LOADER_OVF_MASK | EVT_ISP_SIZE_ERR_MASK);
+      cam = CAMIF_reg->camif_img_count.fields.img_count;
+      if (frames_received > 1) st_cam_missed += ((cam - last_cam_count) & 0x3FF) - 1;
+      last_cam_count = cam;
+
+      NNPA_reg->nnpa_control.fields.cpu_mem_access = 1;
+      print_stats = (frames_received == 1 || (frames_received % 10) == 0);
+      if (print_stats) frame_means(means);   // now: the NNPA may reuse the input memory
+
+      // PC streaming handshake
+      while (colibrySCU->regmap->scu_core_msg_0.word == MSG_READ_REGISTER) {
+        colibrySCU->delay_ms(10);
+      }
+      if (colibrySCU->regmap->scu_core_msg_0.word == MSG_WAIT_IMAGE_COPY) {
+        /* EdgeGuard preview: copy, publish, don't wait (see app_messages) */
+        const volatile uint32_t *src = (const volatile uint32_t *)nnpa_input_ptr();
+        uint32_t i;
+        for (i = 0; i < sizeof(eg_preview) / 4; i++) eg_preview[i] = src[i];
+        colibrySCU->regmap->scu_core_msg_2.word = (uint32_t)eg_preview;
+        colibrySCU->regmap->scu_core_msg_3.word = eg.frame_index + 1;   // its 'F' line number
+        colibrySCU->regmap->scu_core_msg_0.word = MSG_IMAGE_COPIED;
+      }
+      else if (colibrySCU->regmap->scu_core_msg_0.word == MSG_WAIT_IMAGE_READY) {
+        /* Vendor protocol: the board waits for the whole download */
+        colibrySCU->regmap->scu_core_msg_0.word = MSG_IMAGE_READY_FOR_DL;
+        while (colibrySCU->regmap->scu_core_msg_0.word == MSG_IMAGE_READY_FOR_DL) {
+          colibrySCU->delay_ms(5);
+        }
+      }
+
+      // Always run the NNPA, even in stream mode: running it consumes the
+      // input buffer. Without it the input loader stays full and every
+      // following frame overflows (evt_input_loader_ovf).
+#if EG_MODE == EG_MODE_CALIBRATE
+      // Dump the input BEFORE inference (the NNPA may reuse that memory while
+      // it runs) and only once auto-exposure has settled.
+      if (frames_received == EG_CALIB_FRAME) {
+        hex_dump("EG_INPUT", nnpa_input_ptr(),
+                 NNPA_reg->rd_input_size.word * NNPA_NBYTE_PER_MEM_WORD);
+      }
+#endif
+      main_state = RUN_INFERENCE;
+    }
+    else if (main_state == RUN_INFERENCE) {
+      /* CAMIF/ISP clocks are off only while the NNPA runs, and only if we can
+       * tell afterwards whether a readout overlapped (exposure pin). Old loop:
+       * off until the end of post-processing (UART printing included). */
+      if (frame_pin_ok) {
+        colibrySCU->regmap->scu_periph_clk_en.fields.scu_camif_clk_en = 0;
+        colibrySCU->regmap->scu_periph_clk_en.fields.scu_isp_clk_en = 0;
+      }
+      NNPA_reg->nnpa_control.fields.cpu_mem_access = 0;
+      NNPA_reg->nnpa_trig_control.word = RUN_START_MASK;
+      while (nnpa_inference_done == 0) {
+        if (pc_downloading()) continue;   // full clocks: the SPIS DMA is feeding the PC
+        colibryBoard.enter_low_power(LOW_POWER_INFERENCE_MODE);
+      }
+      nnpa_inference_done = 0;
+      colibrySCU->regmap->scu_periph_clk_en.fields.scu_camif_clk_en = 1;
+      colibrySCU->regmap->scu_periph_clk_en.fields.scu_isp_clk_en = 1;
+      /* An exposure that started after the last frame landed and has already
+       * ended means its readout began while CAMIF/ISP were off (or busy): the
+       * next frame to land may be cut, so it is not used for tracking. An
+       * exposure still running is fine (its readout comes later). */
+      if (frame_pin_ok && eg_pin_rises != rises_at_land &&
+          colibryPORT->dio_in_val_get(camera_img_start_dio) == 0) {
+        st_late++;
+        skip_next = 1;
+      }
+      main_state = POST_PROC;
+    }
+    else if (main_state == POST_PROC) {
+#if EG_MODE == EG_MODE_CALIBRATE
+      if (frames_received < EG_CALIB_FRAME) {   // let auto-exposure settle
+        skip_frame = skip_next; skip_next = 0;
+        main_state = WAIT_IMG_START;
+        continue;
+      }
+      NNPA_reg->nnpa_control.fields.cpu_mem_access = 1;
+      print_nnpa_info();
+      hex_dump("EG_OFMAP", nnpa_output_ptr(), EG_OFMAP_DUMP_BYTES);
+      printf("EG_CALIBRATION_DONE skipped=%u ovf=%u sizeerr=%u late=%u\n", (unsigned)st_skipped,
+             (unsigned)st_ovf, (unsigned)st_size_err, (unsigned)st_late);
+      printf_flush();
+      while (1) {
+        colibryBoard.enter_low_power(LOW_POWER_CLOCK_OFF_MODE);
+      }
+#elif EG_MODE == EG_MODE_RUN
+      if (skip_frame) {
+        /* Possibly cut frame: the tracker sees an empty frame (like a missed
+         * detection) and the 'F' line keeps the numbering. */
+        st_skipped++;
+        eg_process_skipped(&eg);
+        printf("EG_SKIP %u\n", (unsigned)eg.frame_index);
+        printf("F %u dets=0 visible=%u in=%u out=%u total=%u\n", (unsigned)eg.frame_index,
+               eg_visible_people(&eg), (unsigned)eg.count_in, (unsigned)eg.count_out,
+               (unsigned)(eg.count_in + eg.count_out));
+        printf_flush();
+      } else {
+        postprocess_and_report();
+      }
+#endif
+      if (print_stats) {       // after inference: UART time doesn't delay the clock gating
+        printf("EG_FRAME %u received (camif img_count=%u) fps=%u cam_missed=%u skipped=%u ovf=%u "
+               "sizeerr=%u late=%u mean=%u top=%u mid=%u bot=%u\n",
+               (unsigned)frames_received, (unsigned)last_cam_count, (unsigned)eg_fps,
+               (unsigned)st_cam_missed, (unsigned)st_skipped, (unsigned)st_ovf, (unsigned)st_size_err,
+               (unsigned)st_late, (unsigned)means[0], (unsigned)means[1], (unsigned)means[2],
+               (unsigned)means[3]);
+        printf_flush();
+      }
+      handle_pc_commands();
+      NNPA_reg->nnpa_control.fields.cpu_mem_access = 0;
+      skip_frame = skip_next;
+      skip_next = 0;
+      main_state = WAIT_IMG_START;
+    }
+  }
+}
