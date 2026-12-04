@@ -41,8 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class Uart(threading.Thread):
     def __init__(self, dev):
         super().__init__(daemon=True)
-        import serial
-        self.ser = serial.Serial(dev, 115200, timeout=0.2)
+        self.ser = F.open_uart(dev)
         self.lines = []                     # (t, cleaned line)
         self.lock = threading.Lock()
 
@@ -99,21 +98,23 @@ def board_numbers(lines):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sdk", default=os.path.expanduser("~nagaraju/colibryNPU_SDK"))
-    ap.add_argument("--uart", default="/dev/ttyUSB2")
+    ap.add_argument("--uart", default=F.UART_URL, help="board UART (pyftdi URL or /dev/tty...)")
     ap.add_argument("--p", default=None, help="FTDI URL (default: auto)")
     ap.add_argument("--fps", default="2,4,5,6,8", help="camera frame rates to test")
     ap.add_argument("--settle", type=float, default=4.0, help="s after an fps change (auto-exposure)")
     ap.add_argument("--measure", type=float, default=20.0, help="s per fps with the preview off")
     ap.add_argument("--preview", type=float, default=10.0, help="s per fps with the preview on (0 = skip)")
     ap.add_argument("--freqs", default="10", help="SPI clocks to try for bursts in MHz, e.g. 10,15,20,30")
-    ap.add_argument("--restore-fps", type=int, default=4, help="camera fps to leave the board at")
+    ap.add_argument("--restore-fps", type=int, default=8, help="camera fps to leave the board at")
+    ap.add_argument("--out", type=Path, default=ROOT / "bench_runs", help="results folder")
     args = ap.parse_args()
 
-    out_dir = ROOT / "bench_runs" / time.strftime("%Y%m%d_%H%M%S")
+    out_dir = args.out / time.strftime("%Y%m%d_%H%M%S")
+    new_dirs = [d for d in (args.out, out_dir) if not d.exists()]
     out_dir.mkdir(parents=True, exist_ok=True)
+    intf = F.connect(args.sdk, p=args.p)      # SPIS first, then the UART
     uart = Uart(args.uart)
     uart.start()
-    intf = F.connect(args.sdk, p=args.p)
     pv = F.Preview(intf)
     res = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "spis": None, "fps": []}
 
@@ -172,11 +173,13 @@ def main():
         pv.send_command(F.EG_CMD_SET_FPS | args.restore_fps)
         time.sleep(0.6)
         pv.release()
+        uart.ser.close()                 # pyftdi UART before the SPI port (libusb teardown)
+        F.close(intf)
         (out_dir / "results.json").write_text(json.dumps(res, indent=1))
         with open(out_dir / "uart.log", "w") as f:
             f.writelines(f"{t:.3f} {l}\n" for t, l in uart.since(0))
         if os.environ.get("SUDO_UID"):                      # files readable by the normal user
-            for p in [out_dir, *out_dir.iterdir()]:
+            for p in [*new_dirs, *out_dir.iterdir()]:   # incl. a parent created here
                 os.chown(p, int(os.environ["SUDO_UID"]), int(os.environ["SUDO_GID"]))
 
     print("\n== Summary")

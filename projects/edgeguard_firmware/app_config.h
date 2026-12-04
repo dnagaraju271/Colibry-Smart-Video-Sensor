@@ -21,8 +21,10 @@
 #endif
 
 /* ---- Camera / board ---------------------------------------------------- */
-#define EG_VIDEO_FPS               4      /* camera frame rate at boot; the PC can change it at run time
-                                             (EG_CMD_SET_FPS, tools/fps_bench.py). Was 2: at 4 fps the old
+#define EG_VIDEO_FPS               8      /* camera frame rate at boot; the PC can change it at run time
+                                             (EG_CMD_SET_FPS, tools/fps_bench.py). fps_bench 2026-12-04:
+                                             2..8 fps all 0 skipped/ovf/late, board 7.88 fps at 8, same
+                                             with the preview on; brightness held (AE). Was 2: at 4 fps the old
                                              loop cut frames (clocks gated / PLL off during a readout,
                                              1.5 s blocking preview). Now gated only during inference and
                                              cut frames are detected and skipped (EG_FRAME skipped=)   */

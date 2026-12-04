@@ -186,6 +186,7 @@ class State:
 
 S = State()
 STOP = threading.Event()
+SPIS_OPEN = threading.Event()        # set once the SPI channel is open
 
 
 # ---------------------------------------------------------------- SPIS thread
@@ -247,7 +248,7 @@ def spis_fast_loop(intf, args):
         print(S.spis_status)
         return False
     S.spis_status = "checking SPI transfer sizes"
-    best, rows = FAST.autotune(intf, intf.mmap_read(FAST.SCU_CORE_MSG2), chunks=(64, 256, 1200, 4800),
+    best, rows = FAST.autotune(intf, intf.mmap_read(FAST.SCU_CORE_MSG2), chunks=FAST.CHUNKS,
                                repeats=2, log=print)
     pv.freq, pv.chunk = best[0], best[1]
     S.spis_tune = (f"{best[1]} words/transfer: {best[2] * 1000:.0f} ms/frame "
@@ -295,9 +296,8 @@ def spis_fast_loop(intf, args):
 
 
 def spis_stream(args):
-    sys.path.append(str(Path(args.sdk) / "riscv_runtime" / "tools"))
-    from colibry_interfaces.colibry_spis_api import Colibry_spis_api
-    intf = Colibry_spis_api(freq=args.freq, channel=2, p=args.p, api_test=False)
+    intf = FAST.connect(args.sdk, freq=args.freq, p=args.p)
+    SPIS_OPEN.set()
     msg = intf.SCU_CORE_MSG0_ADDR
     try:
         if not args.legacy_spis and spis_fast_loop(intf, args):
@@ -359,14 +359,16 @@ def spis_stream(args):
         # Release the firmware: it waits in the handshake while MSG is WAIT/READY.
         intf.mmap_write(msg, MSG_NO_STREAMING)
         S.spis_status = "stopped"
+        FAST.close(intf)
 
 
 # ---------------------------------------------------------------- UART thread
 def uart_loop(args):
-    import serial
     while True:
         try:
-            ser = serial.Serial(args.uart, 115200, timeout=0.5)
+            if args.uart.startswith("ftdi://") and not args.no_spis_wait:
+                SPIS_OPEN.wait(10)          # pyftdi: open the SPI channel first
+            ser = FAST.open_uart(args.uart, timeout=0.5)
         except Exception as exc:  # noqa: BLE001
             S.uart_status = f"cannot open {args.uart}: {exc}"
             time.sleep(2)
@@ -631,7 +633,9 @@ def main():
                                               or "~").expanduser() / "colibryNPU_SDK"))
     ap.add_argument("-p", default=None, help="FTDI URL, e.g. ftdi://ftdi:4232hp:5:2/2")
     ap.add_argument("--freq", type=float, default=10e6, help="SPI clock in Hz")
-    ap.add_argument("--uart", default="/dev/ttyUSB2")
+    ap.add_argument("--uart", default=FAST.UART_URL,
+                    help="board UART: pyftdi URL (default, needed next to SPIS without sudo) or /dev/tty...")
+    ap.add_argument("--no-spis-wait", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--no-uart", action="store_true", help="preview only (stream mode)")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--min-change", type=float, default=2.0,

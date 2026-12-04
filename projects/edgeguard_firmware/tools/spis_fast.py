@@ -47,13 +47,50 @@ SPIS_BURST_RD_INIT_OPCODE = 0xA1B2C335
 IMG_W, IMG_H = 160, 120
 FRAME_BYTES = IMG_W * IMG_H            # NNPA input layout, 1 byte per pixel
 SAFE_FREQ = 10e6                       # SDK default
-CHUNKS = (4, 8, 16, 64, 256, 1200, FRAME_BYTES // 4)   # words per SPI transfer
+# Words per SPI transfer. Measured on the board (2026-12-04): 4 and 8 read
+# correctly; 16 and more return corrupted data (the SPIS TX FIFO holds 8 words
+# and is not refilled fast enough inside one long transfer), and a transfer
+# that comes back short leaves the chip's burst DMA unfinished, which hangs
+# the board until PWR_OFF. So never more than 8.
+MAX_CHUNK = 8
+CHUNKS = (4, 8)
 
 
 def connect(sdk, freq=SAFE_FREQ, p=None):
     sys.path.append(str(Path(sdk).expanduser() / "riscv_runtime" / "tools"))
     from colibry_interfaces.colibry_spis_api import Colibry_spis_api
-    return Colibry_spis_api(freq=freq, channel=2, p=p, api_test=False)
+    intf = Colibry_spis_api(freq=freq, channel=2, p=p, api_test=False)
+    # After a session that did not close the FTDI cleanly, the first reads come
+    # back out of step (they echo the NOP opcode). Read until a register that
+    # is never 0xF8000000 (the CAMIF image size) looks sane.
+    for _ in range(4):
+        if intf.mmap_read(0x2001E004) != SPIS_NOP_OPCODE:
+            break
+    return intf
+
+
+UART_URL = "ftdi://ftdi:4232hp/3"      # board UART = 3rd FTDI channel (= /dev/ttyUSB2)
+
+
+def open_uart(dev=UART_URL, timeout=0.2):
+    """Board UART at 115200. Through pyftdi by default: with the kernel's
+    ftdi_sio driver on the UART channel (/dev/ttyUSB2), pyftdi's SPI on channel
+    2 of the same chip returns stale words (seen 2026-12-04, without sudo).
+    A /dev/tty... path still works when SPIS is not used."""
+    if dev.startswith("ftdi://"):
+        from pyftdi.serialext import serial_for_url
+        return serial_for_url(dev, baudrate=115200, timeout=timeout)
+    import serial
+    return serial.Serial(dev, 115200, timeout=timeout)
+
+
+def close(intf):
+    """Release the FTDI cleanly (the next session then starts in step)."""
+    try:
+        intf.cleanup()
+        intf.spictrl.terminate()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def read_burst(intf, addr, nbytes, chunk_words=4, freq=SAFE_FREQ):
@@ -64,13 +101,15 @@ def read_burst(intf, addr, nbytes, chunk_words=4, freq=SAFE_FREQ):
         port.set_frequency(freq)
     try:
         port.exchange(struct.pack(">III", SPIS_BURST_RD_INIT_OPCODE, addr, nbytes), duplex=True)
+        chunk_words = min(chunk_words, MAX_CHUNK)
         nwords = (nbytes + 3) // 4
         tx = struct.pack(">I", SPIS_NOP_OPCODE) + bytes(4 * chunk_words - 4)
         out, k = bytearray(), 0
         while k < nwords:
             n = min(chunk_words, nwords - k)
-            out += port.exchange(tx[:4 * n], duplex=True)
-            k += n
+            rx = port.exchange(tx[:4 * n], duplex=True)
+            out += rx.ljust(4 * n, b"\0")       # a short USB read: keep the word count right
+            k += n                               # (the chip's DMA still gets every clock)
     finally:
         if freq != SAFE_FREQ:
             port.set_frequency(SAFE_FREQ)
