@@ -1,0 +1,523 @@
+F 53 dets=0 visible=0 in=0 out=0 total=0
+F 54 dets=0 visible=0 in=0 out=0 total=0
+F 55 dets=0 visible=0 in=0 out=0 total=0
+F 56 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=16..92 y=6..117 score=50%
+F 57 dets=0 visible=0 in=0 out=0 total=0
+F 58 dets=0 visible=0 in=0 out=0 total=0
+F 59 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=6..94 y=3..120 score=55%
+EG_FRAME 60 received (camif img_count=60)
+F 60 dets=0 visible=0 in=0 out=0 total=0
+F 61 dets=0 visible=0 in=0 out=0 total=0
+F 62 dets=0 visible=0 in=0 out=0 total=0
+F 63 dets=0 visible=0 in=0 out=0 total=0
+F 64 dets=0 visible=0 in=0 out=0 total=0
+F 65 dets=0 visible=0 in=0 out=0 total=0
+F 66 dets=2 visible=0 in=0 out=0 total=0
+  box 0: x=110..143 y=37..120 score=82%
+  box 1: x=98..131 y=39..117 score=77%
+F 67 dets=0 visible=0 in=0 out=0 total=0
+F 68 dets=0 visible=0 in=0 out=0 total=0
+F 69 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=82..146 y=6..120 score=57%
+F 70 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=65..145 y=2..120 score=62%
+F 71 dets=0 visible=0 in=0 out=0 total=0
+F 72 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=86..102 y=4..41 score=55%
+F 73 dets=0 visible=0 in=0 out=0 total=0
+VDD = 0.800000
+CRC_TRACE_PRE model=1132 status=0x00000004 int=0x00000000 trig=0x00000000 control=0x00000000 mask=0x00000002
+CRC_TRACE_POST status=0x00000006 int=0x00000002 trig=0x00000000 control=0x00000000 config_ok=1 event_end=1
+Bitstream loading: OK
+EG_NNPA model_size=1132 input_size=1200 data_size=1048575 ifmap=0x0001dc9f ofmap=0x00407427 input_addr=2048 output_addr=0
+EG_DIAG 0 before camera_init
+I2C_NACK,slave=0x42,phase=WRITE_ADDR,value=0x84
+I2C_NACK,slave=0x24,phase=WRITE_ADDR,value=0x48
+Camera PAG7920LT detected
+EG_DIAG 1 after camera_init irq dma=1(bits 0x0) nnpa=0 port=0
+--------------------------------------------
+EdgeGuard person counter (mode 2, 2 fps)
+model=edgeguard_v2_uint8 line=vertical@80px
+--------------------------------------------
+EG_DIAG A0 irq dma=1(bits 0x0) nnpa=0 port=0
+EG_DIAG A camif_cnt=0
+EG_DIAG B after startVideoMode
+EG_DIAG C irq dma=1(0x0) nnpa=0 port=0
+EG_DIAG C 250ms pin=0 camif_cnt=0 camif_int=0x0 isp_int=0x0 nnpa_int=0x2
+EG_DIAG C irq dma=1(0x0) nnpa=0 port=0
+EG_DIAG C 500ms pin=0 camif_cnt=0 camif_int=0x0 isp_int=0x0 nnpa_int=0x2
+EG_DIAG frame-start pin 42 rose after 624 ms
+EG_FRAME 1 received (camif img_count=1)
+F 1 dets=0 visible=0 in=0 out=0 total=0
+F 2 dets=0 visible=0 in=0 out=0 total=0
+F 3 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=91..136 y=39..117 score=57%
+F 4 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=95..140 y=33..116 score=55%
+F 5 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=82..160 y=10..120 score=50%
+F 6 dets=0 visible=0 in=0 out=0 total=0
+F 7 dets=0 visible=0 in=0 out=0 total=0
+F 8 dets=0 visible=0 in=0 out=0 total=0
+F 9 dets=0 visible=0 in=0 out=0 total=0
+F 10 dets=0 visible=0 in=0 out=0 total=0
+F 11 dets=0 visible=0 in=0 out=0 total=0
+F 12 dets=0 visible=0 in=0 out=0 total=0
+F 13 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=13..55 y=0..80 score=52%
+F 14 dets=0 visible=0 in=0 out=0 total=0
+F 15 dets=0 visible=0 in=0 out=0 total=0
+F 16 dets=0 visible=0 in=0 out=0 total=0
+F 17 dets=0 visible=0 in=0 out=0 total=0
+F 18 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=66..99 y=8..68 score=52%
+F 19 dets=0 visible=0 in=0 out=0 total=0
+EG_FRAME 20 received (camif img_count=20)
+F 20 dets=0 visible=0 in=0 out=0 total=0
+F 21 dets=0 visible=0 in=0 out=0 total=0
+F 22 dets=0 visible=0 in=0 out=0 total=0
+F 23 dets=0 visible=0 in=0 out=0 total=0
+F 24 dets=0 visible=0 in=0 out=0 total=0
+F 25 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=22..46 y=0..48 score=52%
+F 26 dets=0 visible=0 in=0 out=0 total=0
+F 27 dets=0 visible=0 in=0 out=0 total=0
+F 28 dets=0 visible=0 in=0 out=0 total=0
+F 29 dets=0 visible=0 in=0 out=0 total=0
+F 30 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=19..71 y=43..106 score=75%
+F 31 dets=0 visible=0 in=0 out=0 total=0
+F 32 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=18..98 y=3..120 score=50%
+F 33 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=0..44 y=15..78 score=65%
+F 34 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=103..134 y=23..86 score=55%
+F 35 dets=0 visible=0 in=0 out=0 total=0
+F 36 dets=0 visible=0 in=0 out=0 total=0
+F 37 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=9..65 y=5..80 score=55%
+F 38 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=10..59 y=33..108 score=57%
+F 39 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=10..59 y=44..113 score=60%
+EG_FRAME 40 received (camif img_count=40)
+F 40 dets=2 visible=1 in=0 out=0 total=0
+  box 0: x=103..134 y=44..113 score=73%
+  box 1: x=11..63 y=21..96 score=60%
+F 41 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=9..65 y=1..67 score=52%
+F 42 dets=2 visible=2 in=0 out=0 total=0
+  box 0: x=20..80 y=8..68 score=67%
+  box 1: x=119..150 y=39..117 score=57%
+F 43 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=66..130 y=28..73 score=57%
+F 44 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=90..146 y=0..62 score=67%
+F 45 dets=0 visible=0 in=0 out=0 total=0
+F 46 dets=0 visible=0 in=0 out=0 total=0
+F 47 dets=0 visible=0 in=0 out=0 total=0
+F 48 dets=0 visible=0 in=0 out=0 total=0
+F 49 dets=0 visible=0 in=0 out=0 total=0
+F 50 dets=0 visible=0 in=0 out=0 total=0
+F 51 dets=0 visible=0 in=0 out=0 total=0
+F 52 dets=0 visible=0 in=0 out=0 total=0
+F 53 dets=0 visible=0 in=0 out=0 total=0
+F 54 dets=0 visible=0 in=0 out=0 total=0
+F 55 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=54..103 y=7..61 score=57%
+F 56 dets=0 visible=0 in=0 out=0 total=0
+F 57 dets=0 visible=0 in=0 out=0 total=0
+F 58 dets=0 visible=0 in=0 out=0 total=0
+F 59 dets=0 visible=0 in=0 out=0 total=0
+EG_FRAME 60 received (camif img_count=60)
+F 60 dets=0 visible=0 in=0 out=0 total=0
+F 61 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=67..106 y=19..73 score=71%
+F 62 dets=0 visible=0 in=0 out=0 total=0
+F 63 dets=0 visible=0 in=0 out=0 total=0
+F 64 dets=0 visible=0 in=0 out=0 total=0
+F 65 dets=0 visible=0 in=0 out=0 total=0
+F 66 dets=0 visible=0 in=0 out=0 total=0
+F 67 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=64..124 y=19..73 score=57%
+F 68 dets=0 visible=0 in=0 out=0 total=0
+F 69 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=58..107 y=44..104 score=60%
+F 70 dets=0 visible=0 in=0 out=0 total=0
+F 71 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=56..108 y=13..64 score=62%
+F 72 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=51..111 y=21..72 score=73%
+F 73 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=50..106 y=42..99 score=57%
+F 74 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=37..101 y=44..104 score=55%
+F 75 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=72..156 y=2..120 score=50%
+F 76 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=64..116 y=31..85 score=55%
+F 77 dets=0 visible=0 in=0 out=0 total=0
+F 78 dets=0 visible=0 in=0 out=0 total=0
+F 79 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=52..112 y=36..96 score=52%
+EG_FRAME 80 received (camif img_count=80)
+F 80 dets=0 visible=0 in=0 out=0 total=0
+F 81 dets=0 visible=0 in=0 out=0 total=0
+F 82 dets=0 visible=0 in=0 out=0 total=0
+F 83 dets=0 visible=0 in=0 out=0 total=0
+F 84 dets=0 visible=0 in=0 out=0 total=0
+F 85 dets=0 visible=0 in=0 out=0 total=0
+F 86 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=88..133 y=31..85 score=62%
+F 87 dets=0 visible=0 in=0 out=0 total=0
+F 88 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=62..126 y=16..76 score=52%
+F 89 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=68..113 y=11..65 score=55%
+F 90 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=74..130 y=20..80 score=57%
+F 91 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=64..132 y=23..86 score=52%
+F 92 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=74..123 y=19..73 score=65%
+F 93 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=72..132 y=18..75 score=71%
+F 94 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=58..130 y=20..80 score=55%
+F 95 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=72..140 y=29..104 score=62%
+F 96 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=76..144 y=26..98 score=55%
+F 97 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=72..160 y=5..117 score=52%
+F 98 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=56..116 y=1..52 score=52%
+F 99 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=58..160 y=0..116 score=57%
+EG_FRAME 100 received (camif img_count=100)
+F 100 dets=0 visible=0 in=0 out=0 total=0
+F 101 dets=0 visible=0 in=0 out=0 total=0
+F 102 dets=0 visible=0 in=0 out=0 total=0
+F 103 dets=0 visible=0 in=0 out=0 total=0
+F 104 dets=0 visible=0 in=0 out=0 total=0
+F 105 dets=0 visible=0 in=0 out=0 total=0
+F 106 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=78..142 y=9..84 score=62%
+F 107 dets=0 visible=0 in=0 out=0 total=0
+F 108 dets=0 visible=0 in=0 out=0 total=0
+F 109 dets=0 visible=0 in=0 out=0 total=0
+F 110 dets=0 visible=0 in=0 out=0 total=0
+F 111 dets=0 visible=0 in=0 out=0 total=0
+F 112 dets=0 visible=0 in=0 out=0 total=0
+F 113 dets=0 visible=0 in=0 out=0 total=0
+F 114 dets=0 visible=0 in=0 out=0 total=0
+F 115 dets=0 visible=0 in=0 out=0 total=0
+F 116 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=38..94 y=34..91 score=52%
+F 117 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=44..96 y=22..79 score=65%
+F 118 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=58..107 y=54..111 score=67%
+F 119 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=54..110 y=60..120 score=67%
+EG_FRAME 120 received (camif img_count=120)
+F 120 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=38..94 y=0..62 score=60%
+F 121 dets=0 visible=0 in=0 out=0 total=0
+F 122 dets=0 visible=0 in=0 out=0 total=0
+F 123 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=73..115 y=13..64 score=57%
+F 124 dets=0 visible=0 in=0 out=0 total=0
+F 125 dets=0 visible=0 in=0 out=0 total=0
+F 126 dets=0 visible=0 in=0 out=0 total=0
+F 127 dets=0 visible=0 in=0 out=0 total=0
+F 128 dets=0 visible=0 in=0 out=0 total=0
+F 129 dets=0 visible=0 in=0 out=0 total=0
+F 130 dets=0 visible=0 in=0 out=0 total=0
+F 131 dets=0 visible=0 in=0 out=0 total=0
+F 132 dets=0 visible=0 in=0 out=0 total=0
+F 133 dets=0 visible=0 in=0 out=0 total=0
+F 134 dets=0 visible=0 in=0 out=0 total=0
+F 135 dets=0 visible=0 in=0 out=0 total=0
+F 136 dets=0 visible=0 in=0 out=0 total=0
+F 137 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=45..101 y=9..75 score=65%
+F 138 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=42..106 y=20..80 score=50%
+F 139 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=44..104 y=31..94 score=62%
+EG_FRAME 140 received (camif img_count=140)
+F 140 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=52..104 y=19..82 score=62%
+F 141 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=49..105 y=15..78 score=71%
+F 142 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=45..101 y=11..74 score=62%
+F 143 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=39..99 y=9..75 score=52%
+F 144 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=48..108 y=7..70 score=50%
+F 145 dets=0 visible=0 in=0 out=0 total=0
+F 146 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=40..100 y=12..72 score=55%
+F 147 dets=0 visible=0 in=0 out=0 total=0
+F 148 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=35..95 y=7..70 score=57%
+F 149 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=42..106 y=11..74 score=52%
+F 150 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=38..102 y=11..74 score=55%
+F 151 dets=0 visible=0 in=0 out=0 total=0
+F 152 dets=0 visible=0 in=0 out=0 total=0
+F 153 dets=0 visible=0 in=0 out=0 total=0
+F 154 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=46..110 y=7..70 score=52%
+F 155 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=34..98 y=7..70 score=52%
+F 156 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=44..112 y=5..71 score=57%
+F 157 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=46..110 y=5..71 score=55%
+F 158 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=46..110 y=5..71 score=50%
+F 159 dets=0 visible=0 in=0 out=0 total=0
+EG_FRAME 160 received (camif img_count=160)
+F 160 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=46..110 y=5..71 score=52%
+F 161 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=36..136 y=3..120 score=55%
+F 162 dets=0 visible=0 in=0 out=0 total=0
+F 163 dets=0 visible=0 in=0 out=0 total=0
+F 164 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=38..94 y=8..68 score=55%
+F 165 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=36..96 y=7..70 score=62%
+F 166 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=44..112 y=5..71 score=55%
+F 167 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=46..110 y=5..71 score=60%
+F 168 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=36..96 y=7..70 score=50%
+F 169 dets=0 visible=0 in=0 out=0 total=0
+F 170 dets=0 visible=0 in=0 out=0 total=0
+F 171 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=34..98 y=15..78 score=55%
+F 172 dets=0 visible=0 in=0 out=0 total=0
+F 173 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=42..106 y=11..74 score=50%
+F 174 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=42..106 y=11..74 score=55%
+F 175 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=42..106 y=11..74 score=52%
+F 176 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=40..100 y=11..74 score=52%
+F 177 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=44..104 y=9..75 score=52%
+F 178 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=36..96 y=23..86 score=52%
+F 179 dets=0 visible=0 in=0 out=0 total=0
+EG_FRAME 180 received (camif img_count=180)
+F 180 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=54..118 y=32..92 score=52%
+F 181 dets=0 visible=0 in=0 out=0 total=0
+F 182 dets=0 visible=0 in=0 out=0 total=0
+F 183 dets=0 visible=0 in=0 out=0 total=0
+F 184 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=9..35 y=56..116 score=55%
+F 185 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=86..160 y=2..120 score=50%
+F 186 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=54..110 y=60..120 score=55%
+F 187 dets=0 visible=0 in=0 out=0 total=0
+F 188 dets=0 visible=0 in=0 out=0 total=0
+F 189 dets=0 visible=0 in=0 out=0 total=0
+F 190 dets=0 visible=0 in=0 out=0 total=0
+F 191 dets=0 visible=0 in=0 out=0 total=0
+F 192 dets=0 visible=0 in=0 out=0 total=0
+F 193 dets=0 visible=0 in=0 out=0 total=0
+F 194 dets=0 visible=0 in=0 out=0 total=0
+F 195 dets=5 visible=0 in=0 out=0 total=0
+  box 0: x=91..105 y=14..46 score=67%
+  box 1: x=101..119 y=12..49 score=62%
+  box 2: x=96..109 y=13..40 score=57%
+  box 3: x=30..79 y=14..95 score=52%
+  box 4: x=116..129 y=19..42 score=50%
+F 196 dets=4 visible=4 in=0 out=0 total=0
+  box 0: x=99..114 y=12..41 score=67%
+  box 1: x=91..105 y=14..46 score=62%
+  box 2: x=117..128 y=19..42 score=55%
+  box 3: x=31..70 y=15..93 score=55%
+F 197 dets=2 visible=2 in=0 out=0 total=0
+  box 0: x=103..117 y=16..45 score=57%
+  box 1: x=121..131 y=22..47 score=50%
+F 198 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=103..118 y=14..46 score=55%
+F 199 dets=0 visible=0 in=0 out=0 total=0
+EG_FRAME 200 received (camif img_count=200)
+F 200 dets=2 visible=2 in=0 out=0 total=0
+  box 0: x=107..129 y=13..47 score=83%
+  box 1: x=98..114 y=14..46 score=69%
+F 201 dets=2 visible=2 in=0 out=0 total=0
+  box 0: x=108..128 y=13..47 score=95%
+  box 1: x=96..116 y=13..47 score=82%
+F 202 dets=3 visible=2 in=0 out=0 total=0
+  box 0: x=106..130 y=13..47 score=92%
+  box 1: x=95..117 y=13..47 score=60%
+  box 2: x=116..136 y=20..49 score=52%
+F 203 dets=3 visible=3 in=0 out=0 total=0
+  box 0: x=98..114 y=14..46 score=77%
+  box 1: x=108..126 y=13..47 score=62%
+  box 2: x=103..117 y=18..50 score=52%
+F 204 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=80..140 y=7..120 score=52%
+F 205 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=100..136 y=45..120 score=57%
+F 206 dets=2 visible=2 in=0 out=0 total=0
+  box 0: x=99..114 y=14..46 score=87%
+  box 1: x=108..128 y=13..47 score=67%
+F 207 dets=2 visible=2 in=0 out=0 total=0
+  box 0: x=108..128 y=14..46 score=88%
+  box 1: x=97..117 y=14..46 score=62%
+F 208 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=106..130 y=17..51 score=50%
+F 209 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=102..126 y=17..51 score=55%
+F 210 dets=2 visible=1 in=0 out=0 total=0
+  box 0: x=102..126 y=12..49 score=77%
+  box 1: x=39..78 y=19..97 score=50%
+F 211 dets=2 visible=2 in=0 out=0 total=0
+  box 0: x=117..135 y=16..45 score=67%
+  box 1: x=102..126 y=13..47 score=52%
+F 212 dets=0 visible=0 in=0 out=0 total=0
+F 213 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=101..127 y=14..46 score=62%
+F 214 dets=2 visible=2 in=0 out=0 total=0
+  box 0: x=101..127 y=14..46 score=65%
+  box 1: x=115..137 y=17..46 score=50%
+F 215 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=102..126 y=14..46 score=55%
+F 216 dets=0 visible=0 in=0 out=0 total=0
+F 217 dets=0 visible=0 in=0 out=0 total=0
+F 218 dets=0 visible=0 in=0 out=0 total=0
+F 219 dets=2 visible=1 in=0 out=0 total=0
+  box 0: x=115..129 y=17..44 score=83%
+  box 1: x=119..133 y=21..48 score=67%
+EG_FRAME 220 received (camif img_count=220)
+F 220 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=99..114 y=16..45 score=57%
+F 221 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=99..113 y=14..46 score=60%
+F 222 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=99..114 y=14..46 score=62%
+F 223 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=99..113 y=16..45 score=52%
+F 224 dets=2 visible=1 in=0 out=0 total=0
+  box 0: x=99..113 y=16..45 score=65%
+  box 1: x=103..117 y=12..41 score=57%
+F 225 dets=0 visible=0 in=0 out=0 total=0
+F 226 dets=0 visible=0 in=0 out=0 total=0
+F 227 dets=0 visible=0 in=0 out=0 total=0
+F 228 dets=4 visible=2 in=0 out=0 total=0
+  box 0: x=129..139 y=20..43 score=60%
+  box 1: x=99..113 y=16..45 score=57%
+  box 2: x=126..135 y=23..46 score=57%
+  box 3: x=2..90 y=6..120 score=52%
+F 229 dets=4 visible=3 in=0 out=0 total=0
+  box 0: x=99..114 y=16..45 score=65%
+  box 1: x=103..117 y=13..40 score=52%
+  box 2: x=129..139 y=20..43 score=52%
+  box 3: x=126..135 y=24..45 score=52%
+F 230 dets=3 visible=3 in=0 out=0 total=0
+  box 0: x=99..113 y=16..45 score=67%
+  box 1: x=104..117 y=13..40 score=55%
+  box 2: x=129..139 y=19..42 score=52%
+F 231 dets=3 visible=3 in=0 out=0 total=0
+  box 0: x=99..113 y=16..45 score=60%
+  box 1: x=126..135 y=23..46 score=60%
+  box 2: x=129..139 y=19..42 score=55%
+F 232 dets=3 visible=3 in=0 out=0 total=0
+  box 0: x=129..139 y=19..42 score=60%
+  box 1: x=126..135 y=23..46 score=60%
+  box 2: x=99..113 y=14..46 score=52%
+F 233 dets=3 visible=3 in=0 out=0 total=0
+  box 0: x=99..113 y=16..45 score=57%
+  box 1: x=129..139 y=19..42 score=55%
+  box 2: x=126..135 y=24..45 score=52%
+F 234 dets=3 visible=3 in=0 out=0 total=0
+  box 0: x=129..139 y=19..42 score=67%
+  box 1: x=126..135 y=24..45 score=62%
+  box 2: x=99..113 y=16..45 score=57%
+F 235 dets=2 visible=2 in=0 out=0 total=0
+  box 0: x=126..135 y=24..45 score=57%
+  box 1: x=129..139 y=19..42 score=55%
+F 236 dets=0 visible=0 in=0 out=0 total=0
+F 237 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=97..139 y=9..120 score=50%
+F 238 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=115..146 y=52..120 score=62%
+F 239 dets=0 visible=0 in=0 out=0 total=0
+EG_FRAME 240 received (camif img_count=240)
+F 240 dets=0 visible=0 in=0 out=0 total=0
+F 241 dets=0 visible=0 in=0 out=0 total=0
+F 242 dets=0 visible=0 in=0 out=0 total=0
+F 243 dets=0 visible=0 in=0 out=0 total=0
+F 244 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=78..134 y=6..120 score=62%
+F 245 dets=0 visible=0 in=0 out=0 total=0
+F 246 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=126..135 y=24..45 score=52%
+F 247 dets=4 visible=1 in=0 out=0 total=0
+  box 0: x=100..113 y=16..45 score=65%
+  box 1: x=104..117 y=14..39 score=55%
+  box 2: x=129..139 y=19..42 score=50%
+  box 3: x=126..135 y=23..46 score=50%
+F 248 dets=2 visible=2 in=0 out=0 total=0
+  box 0: x=99..114 y=14..46 score=62%
+  box 1: x=126..135 y=23..46 score=55%
+F 249 dets=4 visible=3 in=0 out=0 total=0
+  box 0: x=99..113 y=16..45 score=65%
+  box 1: x=129..139 y=19..42 score=55%
+  box 2: x=126..135 y=23..46 score=52%
+  box 3: x=104..117 y=13..40 score=50%
+F 250 dets=4 visible=4 in=0 out=0 total=0
+  box 0: x=99..113 y=16..45 score=60%
+  box 1: x=126..135 y=23..46 score=55%
+  box 2: x=104..117 y=13..40 score=50%
+  box 3: x=129..140 y=19..44 score=50%
+F 251 dets=3 visible=3 in=0 out=0 total=0
+  box 0: x=99..113 y=16..45 score=60%
+  box 1: x=129..139 y=19..42 score=57%
+  box 2: x=126..135 y=23..46 score=50%
+F 252 dets=3 visible=3 in=0 out=0 total=0
+  box 0: x=99..114 y=16..45 score=60%
+  box 1: x=126..135 y=23..46 score=57%
+  box 2: x=129..139 y=19..42 score=55%
+F 253 dets=2 visible=2 in=0 out=0 total=0
+  box 0: x=126..135 y=24..45 score=57%
+  box 1: x=129..139 y=20..43 score=50%
+F 254 dets=1 visible=0 in=0 out=0 total=0
+  box 0: x=62..118 y=3..120 score=50%
+F 255 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=97..146 y=8..120 score=60%
+F 256 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=97..115 y=13..47 score=80%
+F 257 dets=0 visible=0 in=0 out=0 total=0
+F 258 dets=0 visible=0 in=0 out=0 total=0
+F 259 dets=0 visible=0 in=0 out=0 total=0
+EG_FRAME 260 received (camif img_count=260)
+F 260 dets=1 visible=1 in=0 out=0 total=0
+  box 0: x=107..129 y=14..46 score=50%
+F 261 dets=0 visible=0 in=0 out=0 total=0
+F 262 dets=3 visible=1 in=0 out=0 total=0
+  box 0: x=107..129 y=13..47 score=69%
+  box 1: x=122..146 y=14..105 score=62%
+  box 2: x=96..116 y=16..45 score=57%
+F 263 dets=2 visible=2 in=0 out=0 total=0
+  box 0: x=97..115 y=16..45 score=77%
+  box 1: x=107..129 y=13..47 score=77%
+F 264 dets=2 visible=2 in=0 out=0 total=0
+  box 0: x=98..114 y=16..45 score=73%
+  box 1: x=108..128 y=13..47 score=69%

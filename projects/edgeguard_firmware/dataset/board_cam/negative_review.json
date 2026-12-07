@@ -1,0 +1,30 @@
+{
+ "note": "Visual review 2026-12-07 of tools/mine_negatives.py candidates (defaults: start 2.0 s, end 1.0 s, min-change 2.0). rejected: person fully or partly in view (mostly at the left/right edge during 'WAIT ... out of view'); they stay in the dedupe reference set. extra: reviewed frames from ~/eg_frames with no person.",
+ "rejected": [
+  "walk_sessions/20261204_142307/frames/000495.png",
+  "walk_sessions/20261204_142307/frames/000496.png",
+  "walk_sessions/20261204_142307/frames/000497.png",
+  "walk_sessions/20261204_142307/frames/000498.png",
+  "walk_sessions/20261204_143400/frames/001267.png",
+  "walk_sessions/20261204_143400/frames/001269.png",
+  "walk_sessions/20261204_143400/frames/001270.png",
+  "walk_sessions/20261204_143400/frames/001271.png",
+  "walk_sessions/20261204_143400/frames/001272.png",
+  "walk_sessions/20261204_143400/frames/001273.png",
+  "walk_sessions/20261204_143400/frames/001320.png",
+  "walk_sessions/20261204_143400/frames/001349.png",
+  "walk_sessions/20261204_143400/frames/001350.png",
+  "walk_sessions/20261204_143400/frames/001351.png",
+  "walk_sessions/20261204_143400/frames/001374.png",
+  "walk_sessions/20261204_143400/frames/001375.png",
+  "walk_sessions/20261204_143400/frames/001378.png",
+  "walk_sessions/20261204_143400/frames/001402.png",
+  "walk_sessions/20261204_143400/frames/001403.png",
+  "walk_sessions/20261204_143400/frames/001404.png",
+  "walk_sessions/20261204_150007/frames/000038.png"
+ ],
+ "extra": [
+  "/home/nagaraju/eg_frames/fps4_check/board_20261202_194108_00000.png",
+  "/home/nagaraju/eg_frames/fps4_check/board_20261202_194109_00001.png"
+ ]
+}

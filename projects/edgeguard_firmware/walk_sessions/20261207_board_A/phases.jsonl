@@ -1,0 +1,47 @@
+{"t": 1796644321.6846852, "event": "test_start", "script": []}
+{"t": 1796644367.520548, "event": "phase", "prompt": "BOOT + EMPTY ROOM (learn, then visible must be 0)", "kind": "empty", "expected": [0, 0], "seconds": 60.0}
+{"t": 1796644553.8992205, "event": "phase", "prompt": "EMPTY ROOM after re-calibration (visible must be 0)", "kind": "empty", "expected": [0, 0], "seconds": 60.0}
+{"t": 1796644713.9752543, "event": "phase", "prompt": "EMPTY ROOM after reboot (visible must be 0)", "kind": "empty", "expected": [0, 0], "seconds": 60.0}
+{"t": 1796644826.5516698, "event": "reset_sent", "value": []}
+{"t": 1796644883.1465797, "event": "test_end"}
+{"t": 1796644925.3837247, "event": "reset_sent", "value": [], "taken": true}
+{"t": 1796644969.888952, "event": "phase", "prompt": "LAMP ON/OFF x2 (no counts, nobody in view)", "kind": "empty", "expected": [0, 0], "seconds": 90.0}
+{"t": 1796645150.5548062, "event": "phase", "prompt": "CEILING LIGHT ON/OFF x2 (no counts, nobody in view)", "kind": "empty", "expected": [0, 0], "seconds": 90.0}
+{"t": 1796645277.010132, "event": "reset_sent", "value": [], "taken": true}
+{"t": 1796645280.1287427, "event": "phase", "prompt": "WALK across 4x, alternating (own L->R first)", "kind": "walk_lr", "expected": [2, 2], "seconds": 90.0}
+{"t": 1796645412.4015388, "event": "phase", "prompt": "STAND STILL in view ~45 s, then leave (not absorbed)", "kind": "sit", "expected": [0, 0], "seconds": 60.0}
+{"t": 1796645817.713297, "event": "test_end"}
+{"t": 1796646004.511829, "event": "phase", "prompt": "BOOT after RTC backstop fix (empty room, bg learning)", "kind": "empty", "expected": [0, 0], "seconds": 30.0}
+{"t": 1796646273.342423, "event": "test_end"}
+{"t": 1796646337.7527776, "event": "phase", "prompt": "BOOT with LFCLK on (empty room, bg learning)", "kind": "empty", "expected": [0, 0], "seconds": 30.0}
+{"t": 1796646364.88379, "event": "reset_sent", "value": [], "taken": true}
+{"t": 1796646365.3490136, "event": "phase", "prompt": "WALK 2: across 4x, alternating (own L->R first)", "kind": "walk_lr", "expected": [2, 2], "seconds": 90.0}
+{"t": 1796647027.3664165, "event": "test_end"}
+{"t": 1796647587.5261095, "event": "phase", "prompt": "BOOT v2 gate (free-cell light test, hold keeps tracks)", "kind": "empty", "expected": [0, 0], "seconds": 30.0}
+{"t": 1796647597.7102864, "event": "reset_sent", "value": [], "taken": true}
+{"t": 1796647597.8933291, "event": "phase", "prompt": "WALK 3 (v2): across 4x alternating, own L->R first", "kind": "walk_lr", "expected": [2, 2], "seconds": 90.0}
+{"t": 1796648260.7834642, "event": "phase", "prompt": "CALIBRATE over SPIS after camera put back (empty)", "kind": "empty", "expected": [0, 0], "seconds": 20.0}
+{"t": 1796648261.2622216, "event": "calib_sent", "value": [], "taken": true}
+{"t": 1796648269.9044626, "event": "reset_sent", "value": [], "taken": true}
+{"t": 1796648270.4318793, "event": "phase", "prompt": "WALK 4 (v2, camera back): across 4x alternating, own L->R first", "kind": "walk_lr", "expected": [2, 2], "seconds": 90.0}
+{"t": 1796648622.6757827, "event": "phase", "prompt": "IDLE after walk 4 (empty)", "kind": "empty", "expected": [0, 0], "seconds": 30.0}
+{"t": 1796648763.970835, "event": "test_end"}
+{"t": 1796648818.0200522, "event": "phase", "prompt": "BOOT v2 gate fg_pct 8 (empty, bg learning)", "kind": "empty", "expected": [0, 0], "seconds": 30.0}
+{"t": 1796648824.217804, "event": "reset_sent", "value": [], "taken": true}
+{"t": 1796648824.4362252, "event": "phase", "prompt": "WALK 5 (fg 8): 4 passes alternating, own L->R first", "kind": "walk_lr", "expected": [2, 2], "seconds": 90.0}
+{"t": 1796648975.0501006, "event": "phase", "prompt": "CEILING LIGHT 2 (v2): on/off x2, nobody in view", "kind": "empty", "expected": [0, 0], "seconds": 90.0}
+{"t": 1796649190.6086328, "event": "phase", "prompt": "STAND STILL 2: in view ~45 s, then leave", "kind": "sit", "expected": [0, 0], "seconds": 60.0}
+{"t": 1796649365.0412364, "event": "phase", "prompt": "IDLE after stand still (empty)", "kind": "empty", "expected": [0, 0], "seconds": 30.0}
+{"t": 1796649469.3633664, "event": "test_end"}
+{"t": 1796649638.6485975, "event": "phase", "prompt": "BOOT final A (light_all 90, fg 8)", "kind": "empty", "expected": [0, 0], "seconds": 20.0}
+{"t": 1796649644.3958647, "event": "phase", "prompt": "CEILING LIGHT 3 (final): on/off x2, nobody in view", "kind": "empty", "expected": [0, 0], "seconds": 90.0}
+{"t": 1796649806.5505369, "event": "phase", "prompt": "IDLE after ceiling 3 (empty)", "kind": "empty", "expected": [0, 0], "seconds": 30.0}
+{"t": 1796649983.1659284, "event": "test_end"}
+{"t": 1796650092.2455423, "event": "phase", "prompt": "BOOT final A2 (moved-track protection)", "kind": "empty", "expected": [0, 0], "seconds": 20.0}
+{"t": 1796650160.5226498, "event": "phase", "prompt": "WALK IN, STAND 30 s, WALK OUT other side", "kind": "walk_lr", "expected": null, "seconds": 90.0}
+{"t": 1796650164.156578, "event": "reset_sent", "value": [], "taken": false}
+{"t": 1796650268.98777, "event": "phase", "prompt": "IDLE after final walk (empty)", "kind": "empty", "expected": [0, 0], "seconds": 30.0}
+{"t": 1796650286.7287002, "event": "test_end"}
+{"t": 1796650551.4574537, "event": "phase", "prompt": "BOOT final A2 (power on again)", "kind": "empty", "expected": [0, 0], "seconds": 20.0}
+{"t": 1796650553.6242487, "event": "board_not_answering"}
+{"t": 1796650635.712394, "event": "test_end"}
