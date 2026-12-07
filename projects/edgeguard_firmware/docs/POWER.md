@@ -111,38 +111,91 @@ Notes:
   112 µW Colibry figure is assumed sleep power, and the nRF's LF clock output
   (≈30 µW) needed for the RTC is the largest nRF item. Both need measuring.
 
-## PPK2 measurement procedure (board alone, from flash)
+## PPK2 measurement procedure
 
-**Prepare** (USB and probe connected, as usual):
+From the EvalboardTiny user manual (`ColibryNPU_EvaluationKit_UM.pdf`,
+§4.2.2, 4.2.12, 4.2.15, 4.3.3, 4.3.5):
+- **Supply:** the board runs from EXT_VBAT (min 2.0 V), selected with
+  slider S1.
+- **Sources:** EXT_VBAT comes from the probe's 3.3 V through the VBAT
+  jumper **J1**, from a CR927 coin cell in holder **BT1**, or from a LiPo on
+  **J6** (JST ZH 1.5 mm).
+- **J1 for measurement:** "for power measurement an ammeter can be
+  connected to J1 instead of the jumper".
+- **PWR_OFF:** the probe's power button cuts the probe's 3.3 V.
+- **Battery use:** remove J1 when running on a battery.
+
+### Method A (main): PPK2 Ampere Meter in series on J1, probe connected
+
+This measures the whole board as supplied through EXT_VBAT at 3.3 V, so the
+"Input @3.3 V" column above applies directly. PWR_OFF still works.
+The probe's USB link stays up, so you can flash between steps without
+recabling.
+
+**Prepare:**
 1. Build every step: `tools/build_lp.sh`. Leave the model in flash at
    0x20000 (it does not change).
 2. Flash the step to measure:
    `~/colibry-flash-env/bin/python ~/colibryNPU_SDK/riscv_runtime/tools/bin_loader/colibry-flashtool.py bin/lp/edgeguard_lpN.bin 0x0 -i spi`
 3. Stop every PC tool that uses the FTDI (live_web.py, uart_log.py), stopping
-   each by its own PID.
+   each by its own PID. A running tool keeps driving the UART and SPI lines
+   (see leakage below), and SPIS reads add current.
 
 **Connect:**
-4. Power the board off (PWR_OFF; it toggles, so check the board is really
-   off: no LED, no current).
-5. **Unplug the USB cable** (the FTDI and its USB supply would back-power the
-   board and add mA). **Unplug the debug probe** (and set the probe switch
-   away from JTAG), so the board runs only from its own flash.
-6. PPK2 in **Source Meter** mode. Set the voltage to the board's battery
-   input (check the EVBTINY schematic for the VBAT/VIN header that bypasses
-   USB, typically 3.0–3.3 V). VOUT goes to that pin, GND to GND.
-   Alternative: **Ampere Meter** mode in series with the board's own supply.
-7. Power on from the PPK2 (and press PWR_OFF once if the board needs it to
-   start). Run the Mac receiver to confirm the firmware runs without UART:
-   `python3 edgeguard_ble_web.py` for lp=0..4, `--heartbeat 30` for lp=5.
+4. Press PWR_OFF until the board is off (it toggles: no LED; the receiver
+   page goes stale).
+5. Remove jumper **J1**. **No battery in BT1, nothing on J6.**
+6. PPK2 in **Ampere Meter** mode, its own USB connected for power and data.
+   - **VIN** goes to the J1 pin on the **probe's 3.3 V side**.
+   - **VOUT** goes to the J1 pin on the **board's EXT_VBAT side** (check the
+     silkscreen or schematic).
+   - **GND** goes to board GND (the PPK2 needs it as reference).
+   - Leave S1 where the manual sets it for EXT_VBAT.
+7. Enable the PPK2 power output (in Ampere Meter mode the current passes
+   through it). Press PWR_OFF once to power the board.
+8. Check the firmware runs without the UART: on the Mac,
+   `python3 edgeguard_ble_web.py` (lp=0..4) or `--heartbeat 30` (lp=5).
    The page shows "receiving".
 
-**Record** (nRF Connect Power Profiler, 100 kS/s):
-8. Wait 15 s: the background learns (≈6 s), then lp≥4 drops to 1 fps.
-9. **Idle:** room empty, 120 s window (four lp=5 heartbeats). Note the
-   average current.
-10. **Active:** someone walks back and forth across the line for 60 s. Note
+**Leakage through the probe's signal lines.** With the probe connected, its
+UART, SPI and JTAG lines stay wired to the board. A line the FTDI drives
+high (UART TX idles high) can feed the board through the chip's I/O
+protection diodes. That current bypasses J1, so the PPK2 reads **too low**.
+A line held low against a board pull-up adds current that **does** pass
+J1 (reads too high). Check it once, before the series:
+- **Back-feed test:** J1 open, nothing on VIN, probe connected, PC tools
+  stopped. Measure EXT_VBAT to GND with a multimeter. It must be about 0 V.
+  A few hundred mV or more means the probe is feeding the board through
+  its signal lines, and the board LED may glow faintly.
+- **Cross-check:** measure one build (lp=5 idle) with method A and again
+  with method B (no probe). Different averages mean probe leakage. Correct
+  the method-A results by that offset, or use method B for the final
+  numbers.
+- **Probe switch:** if the probe has the JTAG/SPI selector, try both
+  positions; keep the one with less difference.
+
+### Method B (alternative): battery only, probe disconnected
+
+The board runs exactly as in the field: no probe lines, no leakage, battery
+voltage instead of 3.3 V.
+1. Flash the step as in method A (steps 1–3), then power off and **unplug
+   the probe**.
+2. **Remove J1.** No coin cell in BT1.
+3. PPK2 in **Source Meter** mode at the battery voltage to emulate:
+   3.0 V for a CR927, 3.7 V for a LiPo (do not go below EXT_VBAT min
+   2.0 V). VOUT goes to **J6 +**, GND to **J6 −**, through a JST ZH 1.5 mm
+   lead. **Check the polarity on the board before connecting.**
+4. Enable the output. The board starts without PWR_OFF (that button is on the
+   probe). Check on the Mac page as in step 8.
+
+### Record (nRF Connect Power Profiler, 100 kS/s, both methods)
+
+9. Wait 15 s: the background learns (≈6 s), then lp≥4 drops to 1 fps.
+10. **Idle:** room empty, 120 s window (four lp=5 heartbeats). Note the
+    average current.
+11. **Active:** someone walks back and forth across the line for 60 s. Note
     the average and the crossings on the receiver page.
-11. **One frame:** zoom on one frame and note:
+12. **One frame:** zoom on one frame and note:
     - the sleep floor (I_sleep)
     - the readout plateau (≈69 ms; I_read)
     - the inference block (32 ms; I_inf)
@@ -151,30 +204,84 @@ Notes:
       between bursts
 
     These four currents replace the assumptions above. Re-run the model with
-    them and compare with steps 9–10.
-12. Repeat 2–11 for each lp step. For lp=0 the room-empty number still
-    includes the 8 fps pipeline. Do not connect live_web.py: SPIS reads add
-    current.
+    them and compare with steps 10–11.
+13. Repeat for each lp step. Method A only needs step 2 and a PWR_OFF press
+    between steps.
+
+**Afterwards:** put J1 back (method A) or reconnect the probe and put J1 back
+(method B). Flash `bin/lp/edgeguard_lp0.bin` for bench work.
 
 **Fill in:**
 
-| lp | Idle avg (mA) | Active avg (mA) | Sleep floor | Readout | Inference | Notes |
+| lp | Method | Idle avg (mA) | Active avg (mA) | Sleep floor | Readout | Inference | Notes |
 |---|---|---|---|---|---|---|
-| 0 | | | | | | |
-| 1 | | | | | | |
-| 2 | | | | | | |
-| 3 | | | | | | |
-| 4 | | | | | | |
-| 5 | | | | | | |
+| 0 | A | | | | | | |
+| 1 | A | | | | | | |
+| 2 | A | | | | | | |
+| 3 | A | | | | | | |
+| 4 | A | | | | | | |
+| 5 | A | | | | | | |
+| 5 | B (3.0 V) | | | | | | |
 
 **Optional experiments** (one change at a time, measured against lp=5):
 - `EG_HFCLK_FREQUENCY_MHZ 20`: longer inference, lower peak
 - `EG_LP_IDLE_FPS 2`: better first-detection latency, higher idle power
 - `EG_LP_BLE_BURST_MS 1000` and a 60 s heartbeat
 
-**Afterwards:** USB and probe back, flash `bin/lp/edgeguard_lp0.bin` for bench
-work.
-
 **Known risk of idle 1 fps:** a fast walker can be first seen already past
 the line. The right→left side-confirm issue from stage A is worse at 1 fps,
 so check counting with walk tests on lp=5 before using it in the field.
+
+## Battery life (estimate)
+
+Battery current = estimated board power / (battery voltage × regulator
+efficiency η). η is not known for this board, so the table shows η = 1
+(ideal) and 0.8. Usable capacity is derated from the nominal:
+- **CR927:** 30 mAh nominal, ≈24 mAh usable at these currents.
+- **LiPo:** ≈90 % of nominal. 110 mAh and 500 mAh are example sizes that
+  fit J6.
+
+| Firmware | Battery current (CR927 3.0 V / LiPo 3.7 V, η 0.8) | CR927 | LiPo 110 mAh | LiPo 500 mAh |
+|---|---|---|---|---|
+| lp=0, 8 fps (1.33 mW) | 555 / 450 µA | 1.8–2.3 days | 9–12 days | 42–52 days |
+| lp=3, 8 fps (0.96 mW) | 400 / 325 µA | 2.5–3.1 days | 13–16 days | 58–72 days |
+| lp=4, idle (0.32 mW) | 134 / 108 µA | 7.5–9.3 days | 38–48 days | 173–216 days |
+| lp=5, idle (0.19 mW) | 79 / 64 µA | 13–16 days | 65–82 days | 294–367 days |
+| lp=5, 5 % active, 20 crossings/h (0.21 mW) | 86 / 70 µA | 12–15 days | 60–75 days | 269–337 days |
+
+Ranges are η 0.8 to 1.0.
+
+**Caveats:**
+- These rest on the estimated power: redo them with the PPK2 averages
+  (method B, at the battery voltage, gives the battery current directly).
+- **CR927 peaks:** a coin cell this small is rated for about 0.1 mA
+  continuous, and its internal resistance grows as it drains. The 30–70 ms
+  per-frame peaks (inference ≈2 mA at the core, plus camera and nRF) will
+  pull its voltage down. Watch the minimum EXT_VBAT during a frame with the
+  PPK2 (source mode cannot show this, a real cell can). Expect usable life
+  below the table, and a cut-off well before the cell is "empty" (EXT_VBAT
+  min 2.0 V).
+- **Which battery:** a CR927 is a demo-only option, even at lp=5. A LiPo on
+  J6 runs lp=5 for months.
+
+## Later: VBAT in the BLE heartbeat (not implemented)
+
+The nRF can measure EXT_VBAT on **P0.28** through a VBAT/3.2 divider,
+enabled with **P0.27** (user manual). The vendor nRF app already implements
+`APP_SPI_GET_VBAT_OPCODE` (0x50):
+- it enables the divider, takes one SAADC sample (gain 1/6, internal 0.6 V
+  reference, so 3.6 V full scale at the pin), and turns the divider off again
+- the 16-bit result comes back (high byte first) in the **next** SPI
+  exchange's received bytes
+
+Plan:
+- **When:** send 0x50 before each heartbeat. Read `spim0_rx_buff[0..1]`
+  from the following exchange: the RF bridge message, so no extra
+  transaction is needed.
+- **Convert:** VBAT ≈ adc / 2^res × 3.6 V × 3.2, with `res` the SAADC
+  resolution set in the nRF app (check it).
+- **Payload:** all 8 bytes are used (`MAX_BLE_APP_DATA_LEN` 8). Either
+  replace `visible`, or send VBAT in a second message type marked by a
+  different id (e.g. 0x54AD) only on heartbeats. The Mac receiver then shows
+  battery voltage and, with the PPK2 curve, remaining life.
+
