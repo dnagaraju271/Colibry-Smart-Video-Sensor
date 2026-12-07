@@ -19,3 +19,4 @@
 {"t": 1796390787.7785447, "event": "phase", "index": 16, "prompt": "LEAVE VIEW", "kind": "leave", "seconds": 10, "expected": null}
 {"t": 1796390797.8064382, "event": "phase", "index": 17, "prompt": "STAND OUT OF VIEW (final check)", "kind": "empty", "seconds": 15, "expected": [0, 0]}
 {"t": 1796390812.830505, "event": "test_end"}
+{"t": 1796391234.2641118, "event": "counts_reset_sent"}
