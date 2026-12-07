@@ -222,6 +222,8 @@ static uint8_t frame_landed(void) {
   return image_received || NNPA_reg->nnpa_int_status.fields.evt_data_loaded;
 }
 
+static void ble_send_counts(char why);
+
 /* Commands from the PC (SCU_CORE_MSG_1), handled between frames */
 static void handle_pc_commands(void) {
   uint32_t c = colibrySCU->regmap->scu_core_msg_1.word;
@@ -229,6 +231,7 @@ static void handle_pc_commands(void) {
   if (c == EG_CMD_RESET_COUNTS) {
     eg_reset_counts(&eg);
     printf("EG_COUNTS_RESET\n");
+    ble_send_counts('R');
   }
 #if EG_BG_ENABLE
   else if (c == EG_CMD_CALIB_BG) {
@@ -274,26 +277,43 @@ static void hex_dump(const char *tag, volatile const uint8_t *p, uint32_t n) {
 }
 #endif
 
-static void ble_send_counts(void) {
+/* BLE beacon (nRF52832 SPI bridge -> manufacturer data, company 0xABAA).
+ * 8 payload bytes (nRF app maximum): id(2) seq(1) in(2) out(2) visible(1).
+ * why: 'B' boot, 'C' crossing, 'H' heartbeat, 'R' count reset. */
+static uint32_t frames_since_ble = 0;
+
+static void ble_send_counts(char why) {
 #if EG_BLE_ENABLE
   static uint8_t seq = 0;
   uint32_t in = eg.count_in, out = eg.count_out;
-  /* 8 payload bytes (nRF app maximum): id(2) seq(1) in(2) out(2) visible(1) */
+  uint8_t vis = eg_visible_people(&eg);
   colibryBoard.spim0_tx_buff[0] = APP_SPI_RF_BRIDGE_OPCODE;
   colibryBoard.spim0_tx_buff[1] = EG_BLE_DEMO_ID & 0xFF;
   colibryBoard.spim0_tx_buff[2] = (EG_BLE_DEMO_ID >> 8) & 0xFF;
-  colibryBoard.spim0_tx_buff[3] = seq++;
+  colibryBoard.spim0_tx_buff[3] = seq;
   colibryBoard.spim0_tx_buff[4] = in & 0xFF;
   colibryBoard.spim0_tx_buff[5] = (in >> 8) & 0xFF;
   colibryBoard.spim0_tx_buff[6] = out & 0xFF;
   colibryBoard.spim0_tx_buff[7] = (out >> 8) & 0xFF;
-  colibryBoard.spim0_tx_buff[8] = eg_visible_people(&eg);
+  colibryBoard.spim0_tx_buff[8] = vis;
   colibryBoard.spim0_exchange(9);
+  printf("EG_BLE %c seq=%u in=%u out=%u visible=%u\n", why, (unsigned)seq,
+         (unsigned)in, (unsigned)out, (unsigned)vis);
+  seq++;
+#else
+  (void)why;
 #endif
+  frames_since_ble = 0;
+}
+
+/* Once per frame (processed or skipped): send on a crossing, else heartbeat. */
+static void ble_frame_tick(uint8_t crossed) {
+  frames_since_ble++;
+  if (crossed) ble_send_counts('C');
+  else if (frames_since_ble >= eg_heartbeat_frames) ble_send_counts('H');
 }
 
 static void __attribute__((unused)) postprocess_and_report(void) {
-  static uint32_t frames_since_ble = 0;
   static uint8_t led_on = 0;
   uint8_t crossed, i;
 
@@ -341,11 +361,7 @@ static void __attribute__((unused)) postprocess_and_report(void) {
   print_bg_diag((eg.frame_index % 10) == 0);
 #endif
 
-  frames_since_ble++;
-  if (crossed || frames_since_ble >= eg_heartbeat_frames) {
-    ble_send_counts();
-    frames_since_ble = 0;
-  }
+  ble_frame_tick(crossed);
   printf_flush();
 }
 
@@ -476,6 +492,8 @@ int main() {
 #if EG_BLE_ENABLE
   colibryBoard.spim0_tx_buff[0] = APP_SPI_ADV_START_OPCODE;
   colibryBoard.spim0_exchange(1);
+  colibrySCU->delay_ms(10);          /* let the nRF release its SPIS buffer */
+  ble_send_counts('B');              /* 0/0 at once, not after a heartbeat */
 #endif
 
   colibrySCU->delay_ms(100);
@@ -712,6 +730,7 @@ int main() {
         printf("F %u dets=0 visible=%u in=%u out=%u total=%u\n", (unsigned)eg.frame_index,
                eg_visible_people(&eg), (unsigned)eg.count_in, (unsigned)eg.count_out,
                (unsigned)(eg.count_in + eg.count_out));
+        ble_frame_tick(0);
         printf_flush();
       } else {
         postprocess_and_report();
