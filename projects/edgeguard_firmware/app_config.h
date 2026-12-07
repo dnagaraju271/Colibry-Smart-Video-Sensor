@@ -61,6 +61,38 @@
                                              whole still window. ea81699 used 3 px from the first
                                              centre, which a shelf flickering 98<->118 never met  */
 
+/* ---- Background model + gate (eg_bg.c) ---------------------------------
+ * A 40x30 background of the empty scene (4x4-pixel cell means) is learned at
+ * boot, EG_BG_BOOT_MS after the camera starts (auto-exposure settled), and on
+ * demand (EG_CMD_CALIB_BG: live_web "Calibrate background"). The room must
+ * be empty while it learns (EG_BG_LEARN_MS).
+ * Gate: a box is dropped when fewer than EG_BG_FG_PCT % of its cells differ
+ * from the background by more than EG_BG_FG_LEVEL grey levels, after fitting
+ * brightness (gain 1/2..2 + offset) over the box and allowing a shift of
+ * EG_BG_SHIFT_CELLS cells (camera shake). Replay (tools/bg_replay.py) of
+ * sessions 143400 / 150007: static boxes (wall object, window glare) 0-2 %,
+ * people 33-100 % (all 118 kept). In 142307 the camera was knocked twice; after a knock a
+ * person in view is re-learned into the background (0-22 %) until they move.
+ * Illumination: if more than EG_BG_LIGHT_PCT % of the cells change by more
+ * than EG_BG_CHANGE_LEVEL while the frame keeps the scene's structure
+ * (whole-frame correlation >= EG_BG_LIGHT_NCC %), the background is re-learned
+ * (people protected) and tracking is suspended for EG_BG_HOLD_MS.
+ * Slow update outside tracks and kept boxes, time constant EG_BG_TAU_MS.  */
+#define EG_BG_ENABLE               1
+#define EG_BG_BOOT_MS              5000
+#define EG_BG_LEARN_MS             1000
+#define EG_BG_FG_LEVEL             16
+#define EG_BG_FG_PCT               20
+#define EG_BG_SHIFT_CELLS          1
+#define EG_BG_FLAT_STD             4
+#define EG_BG_CHANGE_LEVEL         25
+#define EG_BG_LIGHT_PCT            60
+#define EG_BG_LIGHT_NCC            50
+#define EG_BG_HOLD_MS              1500
+#define EG_BG_TAU_MS               8000
+#define EG_BG_MARGIN_CELLS         1
+#define EG_BG_DIAG                 1      /* EG_BG line: per frame with boxes or an event, else every 10 frames */
+
 /* ---- Virtual counting line --------------------------------------------- */
 #define EG_LINE_ORIENT             EG_LINE_VERTICAL   /* people walk left<->right */
 #define EG_LINE_POS_PX             80                 /* middle of 160 px width  */

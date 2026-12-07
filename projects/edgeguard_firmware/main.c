@@ -21,7 +21,13 @@
 
 #include "app_config.h"
 #include "edgeguard_postproc.h"
+#include "eg_bg.h"
 #include "model_params.h"
+
+#if EG_MODE != EG_MODE_RUN          /* the background gate only runs with the tracker */
+#undef EG_BG_ENABLE
+#define EG_BG_ENABLE 0
+#endif
 
 /* SCU_CORE_MSG_0 handshake values (must match the PC streaming scripts).
  * 5 -> 10 is the vendor protocol (stream_img_spi.py, capture_frames.py): the
@@ -42,6 +48,7 @@ enum app_messages {MSG_NO_STREAMING = 0,
  * firmware clears the register after acting on it. */
 #define EG_CMD_RESET_COUNTS  0xEC0DE001u
 #define EG_CMD_SET_FPS       0xEC0DF000u   /* | fps (1..30): camera frame rate */
+#define EG_CMD_CALIB_BG      0xEC0DE002u   /* learn the background now (room empty) */
 
 extern const int __sram_user_start;
 extern const int __sram_buffer_size;
@@ -57,6 +64,10 @@ volatile uint32_t eg_pin_rises = 0;
 
 ColibryBoard colibryBoard;
 static eg_state_t eg;
+#if EG_BG_ENABLE
+static eg_bg_t bgm;                 /* background model (eg_bg.c) */
+static uint8_t bg_sampled;          /* bgm.cur holds the current, uncut frame */
+#endif
 static uint8_t eg_fps = EG_VIDEO_FPS;
 static uint32_t eg_heartbeat_frames = 1;
 
@@ -128,7 +139,47 @@ static void apply_fps(void) {
   eg.cfg.max_missed = (uint8_t)frames_for_ms(EG_MAX_MISSED_MS, 255);
   eg.cfg.side_confirm = (uint8_t)frames_for_ms(EG_SIDE_CONFIRM_MS, 255);
   eg_heartbeat_frames = frames_for_ms(EG_BLE_HEARTBEAT_MS, 100000);
+#if EG_BG_ENABLE
+  {
+    uint32_t tau = frames_for_ms(EG_BG_TAU_MS, 65535), sh = 0;
+    while ((1u << (sh + 1)) <= tau) sh++;          /* floor(log2(tau frames)) */
+    bgm.cfg.alpha_shift = (uint8_t)sh;
+    bgm.cfg.boot_frames = (uint16_t)frames_for_ms(EG_BG_BOOT_MS, 65535);
+    bgm.cfg.learn_frames = (uint16_t)frames_for_ms(EG_BG_LEARN_MS, 65535);
+    bgm.cfg.hold_frames = (uint16_t)frames_for_ms(EG_BG_HOLD_MS, 65535);
+  }
+#endif
 }
+
+#if EG_BG_ENABLE
+static const char *bg_state_name(uint8_t s) {
+  return s == EG_BG_WAIT ? "wait" : s == EG_BG_LEARN ? "learn" : s == EG_BG_READY ? "ok" : "hold";
+}
+
+/* EG_BG <frame> st=<state> ev=<event> chg=<% cells changed> g=<frame/bg correlation %>
+ *   mean=<frame>/<bg> kept=<n> drop=<n> [x0,y0,x1,y1 fg=<% differing cells> K|D] ...
+ * Printed for frames with boxes or an event, else every 10 frames. fg=255:
+ * not tested (no background yet, or held after an illumination change). */
+static void print_bg_diag(uint8_t force) {
+#if EG_BG_DIAG
+  uint8_t i, kept = 0;
+  if (!force && bgm.n_in == 0 && bgm.event == EG_BG_EV_NONE) return;
+  for (i = 0; i < bgm.n_in; i++) kept += !bgm.in_drop[i];
+  printf("EG_BG %u st=%s ev=%s chg=%u g=%d mean=%u/%u kept=%u drop=%u",
+         (unsigned)eg.frame_index, bg_state_name(bgm.state),
+         bgm.event == EG_BG_EV_LEARNED ? "learned" : bgm.event == EG_BG_EV_LIGHT ? "light" : "-",
+         (unsigned)bgm.changed_pct, (int)bgm.g_ncc, (unsigned)bgm.mean_cur, (unsigned)bgm.mean_bg,
+         (unsigned)kept, (unsigned)(bgm.n_in - kept));
+  for (i = 0; i < bgm.n_in; i++) {
+    printf(" [%d,%d,%d,%d fg=%u %c]", bgm.in_box[i].x0, bgm.in_box[i].y0, bgm.in_box[i].x1,
+           bgm.in_box[i].y1, (unsigned)bgm.in_fg[i], bgm.in_drop[i] ? 'D' : 'K');
+  }
+  printf("\n");
+#else
+  (void)force;
+#endif
+}
+#endif
 
 /* Brightness of the frame in NNPA input memory: whole image (every 4th
  * word), top 10 rows, middle 10 rows, bottom 10 rows. The NNPA input layout
@@ -170,7 +221,14 @@ static void handle_pc_commands(void) {
   if (c == EG_CMD_RESET_COUNTS) {
     eg_reset_counts(&eg);
     printf("EG_COUNTS_RESET\n");
-  } else if ((c & 0xFFFFFF00u) == EG_CMD_SET_FPS && (c & 0xFF) >= 1 && (c & 0xFF) <= 30) {
+  }
+#if EG_BG_ENABLE
+  else if (c == EG_CMD_CALIB_BG) {
+    eg_bg_calibrate(&bgm);
+    printf("EG_BG_CALIB learning %u frames (room must be empty)\n", (unsigned)bgm.cfg.learn_frames);
+  }
+#endif
+  else if ((c & 0xFFFFFF00u) == EG_CMD_SET_FPS && (c & 0xFF) >= 1 && (c & 0xFF) <= 30) {
     eg_fps = (uint8_t)(c & 0xFF);
     colibryBoard.startVideoMode(eg_fps);
     apply_fps();
@@ -232,7 +290,20 @@ static void __attribute__((unused)) postprocess_and_report(void) {
   uint8_t crossed, i;
 
   NNPA_reg->nnpa_control.fields.cpu_mem_access = 1;
+#if EG_BG_ENABLE
+  eg_detect(&eg, nnpa_output_ptr());
+  if (bg_sampled) {
+    eg_bg_frame(&bgm);                            /* state machine, illumination test */
+    eg.n_dets = eg_bg_gate(&bgm, eg.dets, eg.n_dets);   /* HOLD: removes all */
+  } else {
+    bgm.n_in = 0;
+    bgm.event = EG_BG_EV_NONE;
+  }
+  crossed = eg_track(&eg);
+  if (bg_sampled) eg_bg_update(&bgm, &eg);
+#else
   crossed = eg_process_frame(&eg, nnpa_output_ptr());
+#endif
 
   /* USER LED: on for one frame after each counted crossing (step 4 check) */
   if (led_on) { USER_LED_OFF(); led_on = 0; }
@@ -255,6 +326,9 @@ static void __attribute__((unused)) postprocess_and_report(void) {
     printf("CROSSING +%u -> in=%u out=%u\n", crossed,
            (unsigned)eg.count_in, (unsigned)eg.count_out);
   }
+#if EG_BG_ENABLE
+  print_bg_diag((eg.frame_index % 10) == 0);
+#endif
 
   frames_since_ble++;
   if (crossed || frames_since_ble >= eg_heartbeat_frames) {
@@ -329,6 +403,21 @@ int main() {
   cfg.line_pos_px = EG_LINE_POS_PX;
   cfg.line_hysteresis_px = EG_LINE_HYSTERESIS_PX;
   eg_init(&eg, &cfg);
+#if EG_BG_ENABLE
+  {
+    eg_bg_config_t bcfg;
+    eg_bg_default_config(&bcfg);
+    bcfg.fg_level = EG_BG_FG_LEVEL;
+    bcfg.fg_pct = EG_BG_FG_PCT;
+    bcfg.shift = EG_BG_SHIFT_CELLS;
+    bcfg.flat_std = EG_BG_FLAT_STD;
+    bcfg.change_level = EG_BG_CHANGE_LEVEL;
+    bcfg.light_pct = EG_BG_LIGHT_PCT;
+    bcfg.light_ncc = EG_BG_LIGHT_NCC;
+    bcfg.margin = EG_BG_MARGIN_CELLS;
+    eg_bg_init(&bgm, &bcfg);         /* frame counts set by apply_fps() */
+  }
+#endif
   apply_fps();                       /* static / missed / heartbeat in frames */
 
   // Power optimisation (same as vendor example). The external flash is no
@@ -379,6 +468,12 @@ int main() {
          EG_LINE_HYSTERESIS_PX, (unsigned)eg.cfg.side_confirm, EG_MIN_TRAVEL_PX, EG_SIZE_GATE_X10,
          EG_CONTAIN_PCT, (unsigned)eg.cfg.static_frames, EG_STATIC_PCT, EG_MATCH_MAX_DIST_PX,
          (unsigned)eg.cfg.max_missed, EG_COUNT_INVERT, (unsigned)eg_fps);
+#if EG_BG_ENABLE
+  printf("EG_BG_CFG fg=%u/%u%% shift=%u flat=%u light=%u%%/%d change=%u boot=%u learn=%u hold=%u alpha=1/%u\n",
+         EG_BG_FG_LEVEL, EG_BG_FG_PCT, EG_BG_SHIFT_CELLS, EG_BG_FLAT_STD, EG_BG_LIGHT_PCT,
+         EG_BG_LIGHT_NCC, EG_BG_CHANGE_LEVEL, (unsigned)bgm.cfg.boot_frames,
+         (unsigned)bgm.cfg.learn_frames, (unsigned)bgm.cfg.hold_frames, 1u << bgm.cfg.alpha_shift);
+#endif
 #if !EG_MODEL_PARAMS_GENERATED
   printf("WARNING: model_params.h is a placeholder; run tools/gen_model_params.py\n");
 #endif
@@ -481,6 +576,11 @@ int main() {
       NNPA_reg->nnpa_control.fields.cpu_mem_access = 1;
       print_stats = (frames_received == 1 || (frames_received % 10) == 0);
       if (print_stats) frame_means(means);   // now: the NNPA may reuse the input memory
+#if EG_BG_ENABLE
+      /* 40x30 cell means for the background model (~1 ms), not from a cut frame */
+      bg_sampled = !skip_frame;
+      if (bg_sampled) eg_bg_sample_nnpa(&bgm, (const volatile uint32_t *)nnpa_input_ptr());
+#endif
 
       // PC streaming handshake
       while (colibrySCU->regmap->scu_core_msg_0.word == MSG_READ_REGISTER) {

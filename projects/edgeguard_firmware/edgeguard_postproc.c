@@ -416,13 +416,21 @@ static uint8_t update_tracks(eg_state_t *st) {
   return crossings;
 }
 
-uint8_t eg_process_frame(eg_state_t *st, const volatile uint8_t *ofmap) {
+void eg_detect(eg_state_t *st, const volatile uint8_t *ofmap) {
   eg_box_t cand[EG_MAX_CANDIDATES];
   uint8_t n = collect_candidates(st, ofmap, cand);
   run_nms(st, cand, n);
+}
+
+uint8_t eg_track(eg_state_t *st) {
   st->crossings_this_frame = update_tracks(st);
   st->frame_index++;
   return st->crossings_this_frame;
+}
+
+uint8_t eg_process_frame(eg_state_t *st, const volatile uint8_t *ofmap) {
+  eg_detect(st, ofmap);
+  return eg_track(st);
 }
 
 uint8_t eg_process_skipped(eg_state_t *st) {

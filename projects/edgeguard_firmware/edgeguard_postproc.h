@@ -150,8 +150,16 @@ void eg_reset_counts(eg_state_t *st);
 uint32_t eg_ofmap_offset(const eg_state_t *st, int row, int col, int ch);
 
 /* Run detection + tracking + counting on one NNPA output buffer.
- * Returns the number of new line crossings counted in this frame. */
+ * Returns the number of new line crossings counted in this frame.
+ * Same as eg_detect() followed by eg_track(). */
 uint8_t eg_process_frame(eg_state_t *st, const volatile uint8_t *ofmap);
+
+/* Detection only: threshold, decode, NMS -> st->dets / st->n_dets. Boxes may
+ * be removed from st->dets (e.g. by the background gate) before eg_track(). */
+void eg_detect(eg_state_t *st, const volatile uint8_t *ofmap);
+
+/* Tracking + counting on st->dets; advances frame_index. Returns crossings. */
+uint8_t eg_track(eg_state_t *st);
 
 /* A frame whose input may be incomplete (camera readout overlapped): no
  * detections, tracks age by one frame as if nothing was detected. */

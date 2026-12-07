@@ -14,6 +14,8 @@ Lines understood (see main.c postprocess_and_report):
     CROSSING +<n> -> in=<n> out=<n>
     EG_FRAME <n> received (camif img_count=<n>) fps=<n> cam_missed=<n> skipped=<n>
       ovf=<n> sizeerr=<n> late=<n> mean=<n> top=<n> mid=<n> bot=<n>   (parse_stats)
+    EG_BG <frame> st=<state> ev=<event> chg=<n> g=<n> mean=<n>/<n> kept=<n> drop=<n>
+      [x0,y0,x1,y1 fg=<n> K|D] ...                                      (parse_bg)
 """
 import re
 
@@ -30,6 +32,34 @@ BOX_RE = re.compile(r"ox" + _SP + _NUM + r"[:z]" + _SP + r"[x8]" + _EQ + _NUM + 
 STATS_KEYS = ("frame", "fps", "cam_missed", "skipped", "ovf", "sizeerr", "late", "mean", "top", "mid", "bot")
 STATS_RE = re.compile(r"EG_FRAME" + _SP + _NUM + r".*?fps" + _EQ + _NUM + "".join(
     _SP + k + _EQ + _NUM for k in ("cam_missed", "skipped", "ovf", "sizeerr", "late", "mean", "top", "mid", "bot")))
+
+
+_C = r"[,l]"                          # ',' or ',' with bit 6 set
+BG_RE = re.compile(r"EG_BG" + _SP + _NUM + _SP + r"st" + _EQ + r"([a-z]+)" + _SP + r"ev" + _EQ +
+                   r"([-a-z]+)" + _SP + r"chg" + _EQ + _NUM + _SP + r"g" + _EQ + _NUM + _SP + r"mean" +
+                   _EQ + _NUM + r"[/o]" + _NUM + _SP + r"kept" + _EQ + _NUM + _SP + r"drop" + _EQ + _NUM)
+BG_BOX_RE = re.compile(r"\[" + _NUM + _C + _NUM + _C + _NUM + _C + _NUM + _SP + r"fg" + _EQ + _NUM +
+                       _SP + r"([KD])\]")
+
+
+def parse_bg(line: str):
+    """EG_BG gate line (background model, eg_bg.c) -> dict or None.
+    boxes: (x0, y0, x1, y1, fg %, dropped); fg 255 = not tested."""
+    m = BG_RE.search(line)
+    if not m:
+        return None
+    g = m.groups()
+    v = [fix_num(x) for x in (g[0],) + g[3:]]
+    if None in v:
+        return None
+    frame, chg, gncc, mc, mb, kept, drop = v
+    boxes = []
+    for b in BG_BOX_RE.finditer(line[m.end():]):
+        bv = [fix_num(x) for x in b.groups()[:5]]
+        if None not in bv:
+            boxes.append(tuple(bv) + (b.group(6) == "D",))
+    return {"frame": frame, "state": g[1], "event": None if g[2] == "-" else g[2], "changed": chg,
+            "g_ncc": gncc, "mean": mc, "mean_bg": mb, "kept": kept, "drop": drop, "boxes": boxes}
 
 
 def parse_stats(line: str):

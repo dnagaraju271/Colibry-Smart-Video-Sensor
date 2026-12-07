@@ -51,6 +51,10 @@ the FIFO overflow and ISP scaler error:
 | `tools/calibrate_ofmap_layout.py` | Proves board inference = PC inference; finds output layout |
 | `tools/ble_receiver.py` | Shows counts received over Bluetooth (run on the Mac) |
 | `test/test_postproc.c` | Unit tests |
+| `eg_bg.c/.h` | Background model + gate, illumination changes (pure C, host-testable) |
+| `tools/eg_bg.py` | Integer-exact Python copy of `eg_bg.c` (replay) |
+| `tools/bg_replay.py` | Background-gate replay on recorded walk sessions; `--uart` summarises a board run |
+| `tools/gen_bg_golden.py`, `test/test_bg.c`, `test/bg_golden.h` | C == Python golden test (`make test`, or on the board: `mode=bgtest`) |
 | `models/edgeguard_v2*` | Trained detector: .keras, uint8 .tflite, compiled .nnpa |
 | `training/` | `train_edgeguard.py` (trainer) and `edgeguard_model.py` (architecture) |
 | `own_labels/` | Review sheets + verified boxes for 39 of your 111 images |
@@ -204,6 +208,58 @@ sudo ~/colibry-flash-env/bin/python tools/fps_bench.py            # live_web.py 
 ```
 sweeps 2, 4, 5, 6, 8 fps: board fps with the preview off and on, skipped/late
 frames, brightness, preview speed; results in `bench_runs/<time>/`.
+
+### Background gate and lighting (`eg_bg.c`)
+
+The camera frame is reduced to 40x30 cell means (4x4 pixels, the NNPA output grid);
+a background of the empty scene (2.4 KB, 8.8 fixed point) is learned
+`EG_BG_BOOT_MS` (5 s) after boot, once auto-exposure has settled, averaging
+`EG_BG_LEARN_MS` of frames, and again on demand: **"Calibrate background"** in
+`live_web.py` (`EG_CMD_CALIB_BG`). The room must be empty while it learns.
+
+- **Gate.** After NMS, a box is dropped when fewer than `EG_BG_FG_PCT` (20 %) of
+  its cells differ from the background by more than `EG_BG_FG_LEVEL` (16) grey
+  levels. Brightness is fitted per box first (gain 1/2..2 and offset), so exposure
+  and lamp changes don't make the background look new, and each cell may match the
+  background up to one cell (4 px) away, so camera shake doesn't either.
+- **Illumination.** When more than `EG_BG_LIGHT_PCT` (60 %) of the cells change
+  by more than `EG_BG_CHANGE_LEVEL` while the frame keeps the scene's structure
+  (whole-frame correlation >= `EG_BG_LIGHT_NCC`), the background is re-learned and
+  tracking is suspended for `EG_BG_HOLD_MS` (1.5 s, no new tracks, no counts).
+  Cells of people tracked just before keep their old background, re-lit with the
+  global gain/offset, so a seated person is not absorbed by a lamp switch.
+- **Slow update** (time constant `EG_BG_TAU_MS`, 8 s) only outside active tracks
+  and kept boxes (+1 cell), so a person standing still is not absorbed.
+- **Diagnostics.** `EG_BG <frame> st=ok ev=- chg=3 g=99 mean=130/129 kept=1 drop=1
+  [100,28,113,57 fg=0 D] [20,30,60,110 fg=85 K]` for every frame with boxes or an
+  event (else every 10 frames); `fg` = % of differing cells, `D`/`K` = dropped /
+  kept, `fg=255` = not tested (learning or held). `EG_BG_CFG` at boot. The 'F' line
+  and its box lines list only the kept boxes, so `walk_report.py` replays what the
+  tracker saw. The viewer draws dropped boxes red and dashed.
+
+Offline replay on the 2026-12-04 sessions (`tools/bg_replay.py`, snapshot frames
+only, about one per 6 board frames; background learned from the first 3 snapshots):
+
+| | 143400 | 150007 | 142307 (camera knocked twice) |
+|---|---|---|---|
+| Short boxes (< 45 px: wall object, window glare) dropped | 256/256 (0-2 %) | 64/64 (0-2 %) | 139/145 |
+| People (boxes >= 50 px tall) kept | 107/107 | 11/11 | 143/152 |
+| Synthetic lamp on/off every 8 snapshots: events detected | 37/37 | 8/8 | - |
+
+The 9 people lost in 142307 were in view when the camera was knocked: the
+illumination rule re-learned the whole frame (the knock kept most of the
+structure) and they stay part of the background until they move. A person who
+arrives during the 1.5 s hold after a lamp switch is learned in the same way.
+Tracker replay of 143400 with the snapshot decisions (`--track`): false boxes in
+the empty phases 171 -> 10 and 124 -> 7, counts unchanged (3 in / 3 out).
+
+```bash
+python3 tools/bg_replay.py walk_sessions/20261204_143400 --sheet /tmp/s.png   # kept green, dropped red
+python3 tools/bg_replay.py walk_sessions/20261204_143400 --lamp 8              # synthetic lamp
+python3 tools/bg_replay.py walk_sessions/<new session> --uart                  # what the board decided
+python3 tools/gen_bg_golden.py && make test                                     # C == Python (host cc)
+make clean && make all board=EVBTINY mode=bgtest                                # same test on the board CPU
+```
 
 ## Step 5: BLE
 

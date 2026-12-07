@@ -22,7 +22,11 @@ the snapshot behaviour with the fast firmware too.
 
 "Reset counts" (and every walk-test start) writes EG_CMD_RESET_COUNTS to
 SCU_CORE_MSG_1 over SPIS; the run firmware zeroes in/out on its next frame
-and prints EG_COUNTS_RESET.
+and prints EG_COUNTS_RESET. "Calibrate background" (room empty!) writes
+EG_CMD_CALIB_BG: the firmware learns a new background (EG_BG_CALIB, then an
+EG_BG line with ev=learned). Boxes the background gate dropped are drawn
+red and dashed with their "% of cells that differ" (eg_bg.c); kept boxes
+green as before.
 
 Dataset recording ("Record person frames" / "Record empty / no-person frames")
 saves each streamed frame to dataset/board_cam/{person,negative}/ with a .json
@@ -50,7 +54,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from capture_frames import (CAMIF_IMG_SIZE_CFG_ADDR, INPUT_START_MADDR_ADDR,  # noqa: E402
                             MSG_IMAGE_READY_FOR_DL, MSG_NO_STREAMING, MSG_READ_REGISTER,
                             MSG_WAIT_IMAGE_READY, NNPA_MEM_BASE, descramble_nnpa_image)
-from eg_uart import FrameAssembler, clean_line, parse_line, parse_stats  # noqa: E402
+from eg_uart import FrameAssembler, clean_line, parse_bg, parse_line, parse_stats  # noqa: E402
 import spis_fast as FAST  # noqa: E402
 
 SCALE = 4
@@ -60,6 +64,7 @@ DATASET = ROOT / "dataset" / "board_cam"
 CLASSES = ("person", "negative")
 SCU_CORE_MSG1_OFFSET = 4             # SCU_CORE_MSG_1 = SCU_CORE_MSG_0 + 4
 EG_CMD_RESET_COUNTS = 0xEC0DE001     # must match main.c
+EG_CMD_CALIB_BG = 0xEC0DE002         # must match main.c
 
 # Walk test script: (prompt, seconds, kind, expected (in, out) or None).
 # Directions alternate, so each walk ends where the next one starts and nobody
@@ -145,6 +150,11 @@ class State:
         self.recent_dets = {}        # board frame number -> det (fast mode pairing)
         self.fw_stats = None         # latest EG_FRAME health line
         self.cmd_fps = None          # camera fps to send (EG_CMD_SET_FPS)
+        self.cmd_calib = False       # send EG_CMD_CALIB_BG
+        self.calib_seen_t = 0.0      # board started learning (EG_BG_CALIB)
+        self.bg = None               # latest EG_BG line (parse_bg)
+        self.bg_event = None         # (time, event) of the latest learned / light event
+        self.bg_by_frame = {}        # board frame -> EG_BG line (dropped boxes for the image)
 
     def test_running(self):
         return self.test is not None and self.test.get("kind") != "done"
@@ -224,7 +234,7 @@ args_min_change = [2.0]
 
 def send_commands(intf):
     """One pending command per call; the board consumes MSG_1 once per frame."""
-    if not (S.cmd_reset or S.cmd_fps):
+    if not (S.cmd_reset or S.cmd_fps or S.cmd_calib):
         return
     if intf.mmap_read(FAST.SCU_CORE_MSG1) != 0:
         return                                   # previous command not taken yet
@@ -232,6 +242,10 @@ def send_commands(intf):
         intf.mmap_write(FAST.SCU_CORE_MSG1, EG_CMD_RESET_COUNTS)
         S.cmd_reset = False
         S.log("phases.jsonl", {"t": time.time(), "event": "counts_reset_sent"})
+    elif S.cmd_calib:
+        intf.mmap_write(FAST.SCU_CORE_MSG1, EG_CMD_CALIB_BG)
+        S.cmd_calib = False
+        S.log("phases.jsonl", {"t": time.time(), "event": "calib_bg_sent"})
     elif S.cmd_fps:
         intf.mmap_write(FAST.SCU_CORE_MSG1, FAST.EG_CMD_SET_FPS | S.cmd_fps)
         S.log("phases.jsonl", {"t": time.time(), "event": "fps_sent", "fps": S.cmd_fps})
@@ -391,6 +405,18 @@ def uart_loop(args):
                 S.log("uart.jsonl", {"t": now, "line": line})
                 if "COUNTS_RESET" in line:
                     S.reset_seen_t = now
+                if "EG_BG_CALIB" in line:
+                    S.calib_seen_t = now
+                bgl = parse_bg(line)
+                if bgl:
+                    with S.lock:
+                        S.bg = bgl
+                        if bgl["event"]:
+                            S.bg_event = (now, bgl["event"])
+                        S.bg_by_frame[bgl["frame"]] = bgl
+                        for k in [k for k in S.bg_by_frame if k < bgl["frame"] - 40]:
+                            S.bg_by_frame.pop(k)
+                    continue
                 if line.startswith("EG_CFG"):
                     S.fw_cfg = line[len("EG_CFG"):].strip()
                 stats = parse_stats(line)
@@ -500,7 +526,8 @@ def render_png():
         img, seq, det, det_seq = S.frame, S.frame_seq, S.det, S.det_seq
         paused = not S.streaming
         own_det = S.recent_dets.get(S.frame_fno) if S.fast and S.frame_fno is not None else None
-        key = (seq, det["frame"] if det else None, paused, own_det is not None)
+        own_bg = S.bg_by_frame.get(S.frame_fno) if S.fast and S.frame_fno is not None else None
+        key = (seq, det["frame"] if det else None, paused, own_det is not None, own_bg is not None)
         if key == S.png_seq:
             return S.png
     if img is None:
@@ -518,6 +545,18 @@ def render_png():
         boxes = own_det["boxes"] if own_det else []
     else:
         boxes = det["boxes"] if det is not None and (paused or det_seq >= seq - 1) else []
+    if own_bg and not paused:              # boxes the background gate dropped on this frame
+        for x0, y0, x1, y1, fg, drop in own_bg["boxes"]:
+            if not drop:
+                continue
+            r = [x0 * SCALE, y0 * SCALE, x1 * SCALE, y1 * SCALE]
+            for k in range(r[0], r[2], 12):     # dashed outline
+                d.line([(k, r[1]), (min(k + 6, r[2]), r[1])], fill=(255, 60, 60), width=2)
+                d.line([(k, r[3]), (min(k + 6, r[2]), r[3])], fill=(255, 60, 60), width=2)
+            for k in range(r[1], r[3], 12):
+                d.line([(r[0], k), (r[0], min(k + 6, r[3]))], fill=(255, 60, 60), width=2)
+                d.line([(r[2], k), (r[2], min(k + 6, r[3]))], fill=(255, 60, 60), width=2)
+            d.text((r[0] + 4, r[3] - 16), "bg" if fg == 255 else f"bg {fg}%", fill=(255, 90, 90), font=FONT_S)
     if det is not None:
         for b in boxes:
             r = [b["x0"] * SCALE, b["y0"] * SCALE, b["x1"] * SCALE, b["y1"] * SCALE]
@@ -553,6 +592,13 @@ def state_json():
             "reset_seen": (time.strftime("%H:%M:%S", time.localtime(S.reset_seen_t))
                            if S.reset_seen_t else None),
             "reset_pending": S.cmd_reset,
+            "calib_pending": S.cmd_calib,
+            "calib_seen": (time.strftime("%H:%M:%S", time.localtime(S.calib_seen_t))
+                           if S.calib_seen_t else None),
+            "bg": S.bg and {k: S.bg[k] for k in ("state", "changed", "g_ncc", "mean", "mean_bg",
+                                                  "kept", "drop")},
+            "bg_event": (S.bg_event and [time.strftime("%H:%M:%S", time.localtime(S.bg_event[0])),
+                                         S.bg_event[1]]),
             "fw_cfg": S.fw_cfg,
             "fast": S.fast, "spis_tune": S.spis_tune, "fw_stats": S.fw_stats,
             "frame_fno": S.frame_fno,
@@ -612,6 +658,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, b"ok", "text/plain")
         elif self.path == "/reset_counts":
             S.cmd_reset = True
+            self.send(200, b"ok", "text/plain")
+        elif self.path == "/calib_bg":
+            S.cmd_calib = True
             self.send(200, b"ok", "text/plain")
         elif self.path.startswith("/preview/"):
             S.stream_on = self.path.endswith("/on")

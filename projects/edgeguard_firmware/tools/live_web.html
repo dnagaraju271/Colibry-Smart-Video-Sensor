@@ -79,6 +79,11 @@
         <button class="ghost" id="reset">Reset counts</button>
         <span class="note" id="resetnote">Every walk test also starts from 0.</span>
       </div>
+      <div class="row" style="margin-top:8px">
+        <button class="ghost" id="calib">Calibrate background</button>
+        <span class="note" id="calibnote">Room must be empty for ~1 s. Red dashed boxes = dropped as background.</span>
+      </div>
+      <div class="note" id="bgnote" style="margin-top:4px">Background: –</div>
     </div>
     <div class="panel">
       <dl class="stats">
@@ -177,6 +182,14 @@ async function tick() {
                    "Press Live to stream (slows the board to ~0.65 fps)."));
     $("resetnote").textContent = st.reset_pending ? "Sending reset…" :
       (st.reset_seen ? "Board reset its counts at " + st.reset_seen + "." : "Every walk test also starts from 0.");
+    $("calibnote").textContent = st.calib_pending ? "Sending calibrate…" :
+      (st.calib_seen ? "Board started learning at " + st.calib_seen + " (room must be empty)." :
+       "Room must be empty for ~1 s. Red dashed boxes = dropped as background.");
+    const bg = st.bg;
+    $("bgnote").textContent = bg ? `Background: ${bg.state} · ${bg.changed}% cells changed · frame/bg correlation ${bg.g_ncc}%` +
+      ` · mean ${bg.mean}/${bg.mean_bg} · last frame kept ${bg.kept}, dropped ${bg.drop}` +
+      (st.bg_event ? ` · ${st.bg_event[1] === "light" ? "lighting change" : "learned"} at ${st.bg_event[0]}` : "")
+      : "Background: – (no EG_BG lines: firmware without the gate, or not in run mode)";
     $("live").classList.toggle("sel", st.stream_on); $("pause").classList.toggle("sel", !st.stream_on);
     $("recbar").classList.toggle("on", !!st.record);
     $("rectxt").textContent = st.record === "person" ? "Recording PERSON frames" :
@@ -224,6 +237,7 @@ $("start").onclick = () => {
 };
 $("stop").onclick = () => fetch("/stop_test", {method: "POST"});
 $("reset").onclick = () => fetch("/reset_counts", {method: "POST"});
+$("calib").onclick = () => { if (confirm("Learn a new background now? Nobody may be in view for ~1 s.")) fetch("/calib_bg", {method: "POST"}); };
 $("live").onclick = () => fetch("/preview/on", {method: "POST"});
 $("pause").onclick = () => fetch("/preview/off", {method: "POST"});
 $("recP").onclick = () => fetch("/record/person", {method: "POST"});
