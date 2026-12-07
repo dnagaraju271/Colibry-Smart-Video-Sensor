@@ -7,7 +7,8 @@ manufacturer data (company 0xABAA) carrying the 8 bytes the firmware sends:
     id(2) = 0x54AC little-endian | seq(1) | in(2) | out(2) | visible(1)
 
 The board sends on boot (B), on every counted crossing (C), on a count reset
-(R) and as a heartbeat every EG_BLE_HEARTBEAT_MS (H, 10 s). The UART shows
+(R) and as a heartbeat every EG_BLE_HEARTBEAT_MS (H, 10 s; 30 s in the
+low-power build lp=5: use --heartbeat 30). The UART shows
 the same message as "EG_BLE <why> seq=.. in=.. out=.. visible=..".
 Every message has a new seq, so this script counts a message once even though
 the nRF repeats the same advertisement every advertising interval.

@@ -317,3 +317,11 @@ lower power: `EG_PRINT_DETECTIONS 0`, fewer BLE heartbeats, lower FPS.
 - `results/`: training and evaluation reports (JSON), training histories, counting results per frame
   and per threshold (CSV, from the firmware's C code), the nnpa-compiler report, and a replay of the
   firmware post-processing on our scene 005.
+
+## Low power (stage C)
+
+`make all board=EVBTINY lp=5` builds the low-power firmware. `lp=1..4` are
+the intermediate steps, and `tools/build_lp.sh` builds them all into
+`bin/lp/`. Steps, current estimates and the PPK2 procedure are in
+[docs/POWER.md](docs/POWER.md). The Mac BLE receiver (`mac_receiver/`) needs
+`--heartbeat 30` with lp=5.

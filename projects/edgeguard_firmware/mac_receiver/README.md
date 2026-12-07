@@ -8,8 +8,10 @@ Payload (8 bytes after the company ID, little-endian):
 The board sends on boot, on each crossing, on a count reset and every 10 s
 (heartbeat, `EG_BLE_HEARTBEAT_MS`). Each message has a new `seq`; the UART
 prints the same message as `EG_BLE <B|C|R|H> seq=.. in=.. out=.. visible=..`.
-The nRF repeats the advertisement every 300 ms (first seconds), then 1.8 s,
-so a change shows on the page within ~2 s.
+The nRF repeats the advertisement every 300 ms (always: the vendor app never
+uses its 1.8 s interval), so a change shows on the page within ~1–2 s.
+Low-power firmware (`lp=5`) advertises only for 2 s after each message and
+sends a heartbeat every 30 s: start the receiver with `--heartbeat 30`.
 
 ## Copy and run (on the Mac)
 

@@ -142,4 +142,41 @@
 #define EG_BLE_HEARTBEAT_MS        10000  /* resend counts every 10 s            */
 #define EG_OFMAP_DUMP_BYTES        19200  /* 30*40*16, covers all layouts    */
 
+/* ---- Low-power mode (stage C) ------------------------------------------
+ * make all lp=N  (N = 0..5, cumulative; lp=5 is the full EG_LOW_POWER build).
+ * Each step is a separate build so the PPK2 can measure what it saves
+ * (docs/POWER.md).
+ *   0  bench firmware: UART log, PC preview, 8 fps, BLE 300 ms continuous
+ *   1  quiet: printf compiled out (uart_printf=0, UART clock off), no LED
+ *   2  no PC link: SPIS DMA off, no preview buffer (19.2 kB), no PC commands,
+ *      no frame statistics; RTC tick EG_LP_TICK_MS (wakes less often)
+ *   3  frame readout waited for in LOW_POWER_CLOCK_SLOW_MODE (CPU halted,
+ *      PLL slowed, as in the vendor example) instead of a 1 ms polling loop
+ *   4  adaptive frame rate: EG_LP_IDLE_FPS while nobody is in view,
+ *      EG_LP_ACTIVE_FPS from the first detection until EG_LP_IDLE_AFTER_MS
+ *      with no detection and no live track
+ *   5  BLE in bursts: advertise EG_LP_BLE_BURST_MS after each message, then
+ *      stop (the nRF app always advertises at 300 ms and has no opcode to
+ *      change it); heartbeat every EG_LP_BLE_HEARTBEAT_MS
+ * lp_uart=1 keeps the UART log in an lp build (logic check on the bench,
+ * prints EG_LP timing lines; not for current measurements).
+ * Deep sleep between frames (PLL off, NNPA data buffers shut down) and sleep
+ * during inference are in every build, lp=0 included.                     */
+#ifndef EG_LOW_POWER
+#define EG_LOW_POWER               0
+#endif
+#ifndef EG_LP_UART
+#define EG_LP_UART                 0
+#endif
+#define EG_LP_TICK_MS              1000   /* RTC tick in lp>=2 (sleep backstop, BLE timing) */
+#define EG_LF_HZ                   16384  /* Colibry RTC clock = the nRF's LFCLK output, which the nRF
+                                             makes by toggling a pin on each 32768 Hz tick: 16384 Hz.
+                                             The SDK assumes 32768 (its RTC times are 2x long).
+                                             Board 2026-12-07: 166.4k counts per 10.15 s.        */
+#define EG_LP_IDLE_FPS             1
+#define EG_LP_ACTIVE_FPS           4      /* fps_bench: 2..8 fps clean; 1 fps tested 2026-12-07 */
+#define EG_LP_IDLE_AFTER_MS        3000
+#define EG_LP_BLE_BURST_MS         2000   /* ~7 adverts at 300 ms per message */
+#define EG_LP_BLE_HEARTBEAT_MS     30000  /* receiver: --heartbeat 30 */
+
 #endif /* EDGEGUARD_APP_CONFIG_H */
