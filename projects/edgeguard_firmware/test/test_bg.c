@@ -43,6 +43,7 @@ static void make_frame(int kind, uint8_t *img) {
       if ((kind == K_PERSON || kind == K_LAMP_PERSON) && y >= 30 && y < 100 && x >= 62 && x < 78)
         v = 30 + ((x + y) % 9) * 2;
       if (kind == K_DARK) v = v / 3;
+      if (kind == K_WHITE) v = 250 - (x + y) % 3;
       img[y * W + x] = (uint8_t)v;
     }
 }
@@ -92,6 +93,7 @@ static void test_golden(void) {
   uint32_t chk = 0;
   int f, i;
   eg_bg_default_config(&cfg);
+  cfg.fg_pct = 20;                              /* as tools/gen_bg_golden.py CFG */
   cfg.alpha_shift = 2; cfg.boot_frames = 1; cfg.learn_frames = 2; cfg.hold_frames = 2;
   eg_bg_init(&bg, &cfg);
   for (f = 0; f < BG_GOLDEN_N; f++) {
@@ -104,10 +106,14 @@ static void test_golden(void) {
     }
     make_frame(bg_golden[f].kind, img);
     eg_bg_sample_image(&bg, img);
-    sup = eg_bg_frame(&bg);
+    sup = eg_bg_frame(&bg, dets, n);
     kept = eg_bg_gate(&bg, dets, n);
-    memset(&st, 0, sizeof(st));                 /* no tracks: protect the kept boxes */
-    for (i = 0; i < kept; i++) st.dets[i] = dets[i];
+    memset(&st, 0, sizeof(st));                 /* kept boxes = moving tracks (protected) */
+    for (i = 0; i < kept; i++) {
+      st.dets[i] = dets[i];
+      st.tracks[i].active = 1;
+      st.tracks[i].box = dets[i];
+    }
     st.n_dets = kept;
     eg_bg_update(&bg, &st);
     for (i = 0; i < EG_BG_CELLS; i++) chk = chk * 31u + (uint32_t)bg.bg[i] * (uint32_t)(i + 1);
@@ -117,6 +123,7 @@ static void test_golden(void) {
     CHECK(bg.event == bg_golden[f].event, "frame %d event %d != %d", f, bg.event, bg_golden[f].event);
     CHECK(bg.changed_pct == bg_golden[f].chg, "frame %d changed %d != %d", f, bg.changed_pct, bg_golden[f].chg);
     CHECK(bg.g_ncc == bg_golden[f].gncc, "frame %d g_ncc %d != %d", f, bg.g_ncc, bg_golden[f].gncc);
+    CHECK(bg.free_pct == bg_golden[f].freep, "frame %d free %d != %d", f, bg.free_pct, bg_golden[f].freep);
     CHECK(kept == bg_golden[f].nkept, "frame %d kept %d != %d", f, kept, bg_golden[f].nkept);
     if (n > 0) CHECK(bg.in_fg[0] == bg_golden[f].fg0, "frame %d box0 fg %d != %d", f, bg.in_fg[0], bg_golden[f].fg0);
     if (n > 1) CHECK(bg.in_fg[1] == bg_golden[f].fg1, "frame %d box1 fg %d != %d", f, bg.in_fg[1], bg_golden[f].fg1);
@@ -125,6 +132,7 @@ static void test_golden(void) {
 }
 
 int test_bg_run(void) {
+  fails = 0;
   test_sampling();
   test_golden();
   if (fails) { printf("test_bg: %d FAILED\n", fails); FLUSH(); return 1; }

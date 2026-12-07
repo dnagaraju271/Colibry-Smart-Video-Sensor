@@ -21,8 +21,8 @@ STATE_NAME = {WAIT: "wait", LEARN: "learn", READY: "ok", HOLD: "hold"}
 FLAT = 101            # region_ncc(): background and frame both flat
 
 # app_config.h defaults (durations already turned into frames by the caller)
-DEFAULTS = dict(fg_level=16, fg_pct=20, shift=1, flat_std=4, change_level=25, light_pct=60, light_ncc=50,
-                boot_frames=40, learn_frames=8, hold_frames=12, alpha_shift=6, margin=1)
+DEFAULTS = dict(fg_level=16, fg_pct=8, shift=1, flat_std=4, change_level=25, light_pct=60, light_ncc=50, light_all_pct=90,
+                boot_frames=40, learn_frames=8, hold_frames=12, alpha_shift=6, margin=1, hold_margin=3)
 
 
 def cdiv(a, b):
@@ -53,6 +53,34 @@ def box_cells(box):
     cx0, cx1 = grow(cx0, cx1, W)
     cy0, cy1 = grow(cy0, cy1, H)
     return cx0, cy0, cx1, cy1
+
+
+def box_mask(boxes, m):
+    """Cells of the boxes grown by m cells (eg_bg.c set_box), flat bool array."""
+    mask = np.zeros((H, W), bool)
+    for b in boxes:
+        cx0, cy0, cx1, cy1 = box_cells(b)
+        mask[max(0, cy0 - m):min(H, cy1 + m), max(0, cx0 - m):min(W, cx1 + m)] = True
+    return mask.ravel()
+
+
+def masked_ncc(cur, bg8, sel, flat_std):
+    """region_ncc over the selected cells (eg_bg.c masked_ncc)."""
+    c = cur[sel].astype(np.int64)
+    b = bg8[sel].astype(np.int64)
+    n = int(c.size)
+    sc, sb = int(c.sum()), int(b.sum())
+    vc = n * int((c * c).sum()) - sc * sc
+    vb = n * int((b * b).sum()) - sb * sb
+    cov = n * int((c * b).sum()) - sc * sb
+    flat = flat_std * flat_std * n * n
+    if vb < flat:
+        return FLAT if vc < flat else 0
+    if vc < flat:
+        return 0
+    den = math.isqrt(vc) * math.isqrt(vb)
+    r = cdiv(cov * 100, den)
+    return max(-100, min(100, r))
 
 
 def region_ncc(cur, bg8, rect, flat_std):
@@ -126,6 +154,7 @@ class Background:
         self.cur = np.zeros(CELLS, np.int64)
         self.state, self.count, self.have_bg = WAIT, 0, False
         self.changed_pct = self.g_ncc = self.mean_cur = self.mean_bg = 0
+        self.free_pct = 100
         self.event = None
         self.decisions = []                        # per box of the last gate: (box, fg %, dropped)
         self.n_light = 0
@@ -138,8 +167,9 @@ class Background:
     def bg8(self):
         return (self.bg + 128) >> 8
 
-    # ---- eg_bg_frame: state machine + global statistics. True = suppress tracking.
-    def frame(self, cur):
+    # ---- eg_bg_frame: state machine + global statistics over the cells outside
+    # people (last mask + this frame's boxes). True = hold: no new tracks.
+    def frame(self, cur, boxes=()):
         c = self.cfg
         self.cur = np.asarray(cur, np.int64)
         self.event = None
@@ -161,19 +191,25 @@ class Background:
             return False
         b8 = self.bg8()
         diff = np.abs(self.cur - b8)
-        self.changed_pct = int(np.count_nonzero(diff > c["change_level"])) * 100 // CELLS
-        self.g_ncc = region_ncc(self.cur, b8, (0, 0, W, H), c["flat_std"])
+        free = ~(self.mask | box_mask(list(boxes)[:16], c["margin"]))
+        n_free = int(np.count_nonzero(free))
+        if n_free < CELLS // 4:
+            free, n_free = np.ones(CELLS, bool), CELLS
+        self.free_pct = n_free * 100 // CELLS
+        self.changed_pct = int(np.count_nonzero((diff > c["change_level"]) & free)) * 100 // n_free
+        self.g_ncc = masked_ncc(self.cur, b8, free, c["flat_std"])
         self.mean_cur = int(self.cur.sum()) // CELLS
         self.mean_bg = int(b8.sum()) // CELLS
         if self.state == READY:
-            if self.changed_pct >= c["light_pct"] and self.g_ncc >= c["light_ncc"]:
+            if ((self.changed_pct >= c["light_pct"] and self.g_ncc >= c["light_ncc"]) or
+                    self.changed_pct >= c["light_all_pct"]):
                 self.state, self.count = HOLD, 0
                 self.relearn()
                 self.event = "light"
                 self.n_light += 1
                 return True
             return False
-        # HOLD: follow the frame while auto-exposure settles
+        # HOLD: follow the frame while auto-exposure settles (people re-lit)
         self.relearn()
         self.count += 1
         if self.count >= c["hold_frames"]:
@@ -213,10 +249,7 @@ class Background:
     # ---- eg_bg_gate: boxes -> boxes kept (matching the background are dropped)
     def gate(self, boxes):
         self.decisions = []
-        if self.state == HOLD:
-            self.decisions = [(b, None, True) for b in boxes]
-            return []
-        if self.state != READY:
+        if self.state not in (READY, HOLD):
             self.decisions = [(b, None, False) for b in boxes]
             return list(boxes)
         b8 = self.bg8()
@@ -232,14 +265,11 @@ class Background:
 
     # ---- eg_bg_update: slow update outside people (tracks + kept boxes)
     def update(self, protect_boxes):
-        if self.state != READY:        # HOLD keeps the mask of the frame before the change
+        if self.state not in (READY, HOLD):
             return
-        m = self.cfg["margin"]
-        mask = np.zeros((H, W), bool)
-        for b in protect_boxes:
-            cx0, cy0, cx1, cy1 = box_cells(b)
-            mask[max(0, cy0 - m):min(H, cy1 + m), max(0, cx0 - m):min(W, cx1 + m)] = True
-        self.mask = mask.ravel()
+        self.mask = box_mask(protect_boxes, self.cfg["hold_margin" if self.state == HOLD else "margin"])
+        if self.state == HOLD:         # relearn() follows the frame meanwhile
+            return
         free = ~self.mask
         d = (self.cur << 8) - self.bg
         self.bg[free] = self.bg[free] + (d[free] >> self.cfg["alpha_shift"])

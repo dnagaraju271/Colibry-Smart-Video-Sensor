@@ -36,7 +36,12 @@ int main() {
   printf("EG_BGTEST start\n");
   printf_flush();
   r = test_bg_run();
-  printf("EG_BGTEST %s\n", r ? "FAILED" : "PASSED");
-  printf_flush();
-  while (1) colibryBoard.enter_low_power(LOW_POWER_CLOCK_OFF_MODE);
+  /* Repeat the verdict so it can be read after the boot (opening the UART
+   * misses the first lines after PWR_OFF, which resets the FTDI too). */
+  while (1) {
+    if (r) r = test_bg_run();          /* failed: run again, so the FAIL lines repeat too */
+    printf("EG_BGTEST %s\n", r ? "FAILED" : "PASSED");
+    printf_flush();
+    colibrySCU->delay_ms(2000);
+  }
 }

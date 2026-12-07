@@ -223,8 +223,9 @@ class Tracker:
         b = t.box
         return t.cx + dx, t.cy + dy, (b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy)
 
-    def step(self, dets):
-        """dets: list of (x0, y0, x1, y1) sorted by score. Returns crossings (in, out)."""
+    def step(self, dets, no_new=False):
+        """dets: list of (x0, y0, x1, y1) sorted by score. Returns crossings (in, out).
+        no_new: detections only continue tracks (firmware no_new_tracks, light hold)."""
         p = self.p
         max_d2 = p["match_dist"] ** 2
         det_used = [False] * len(dets)
@@ -299,7 +300,7 @@ class Tracker:
             if t.missed > (p["static_frames"] if t.is_static else p["max_missed"]):
                 self.tracks[ti] = None
         for d, db in enumerate(dets):
-            if det_used[d]:
+            if det_used[d] or no_new:
                 continue
             for ti in range(MAX_TRACKS):
                 if self.tracks[ti] is None:
@@ -386,7 +387,7 @@ def replay(frames, p, tracker=None):
             if p["contain"] and any(contained(box, d, p["contain"]) for d in dets):
                 continue
             dets.append(box)
-        out.append((tr.step(dets), len(dets), tr.visible()))
+        out.append((tr.step(dets, f.get("no_new", False)), len(dets), tr.visible()))
     return out
 
 

@@ -61,6 +61,13 @@ volatile uint8_t camera_img_start_dio = CAM_PDWN_IRQ_DIO;
  * sensor exposes; the frame is read out after it falls). Counted in the port
  * IRQ so the main loop knows whether the next frame is already under way. */
 volatile uint32_t eg_pin_rises = 0;
+/* RTC ticks (EG_SLEEP_WAKE_MS): wake the PLL-off sleep if no exposure edge
+ * comes, so a stalled camera pin cannot keep the chip asleep forever. */
+volatile uint32_t eg_rtc_ticks = 0;
+static uint32_t st_wake_to = 0;     /* sleeps ended by the RTC backstop */
+#if EG_SLEEP_WAKE_MS > 0
+static void eg_rtc_tick(void) { eg_rtc_ticks++; }
+#endif
 
 ColibryBoard colibryBoard;
 static eg_state_t eg;
@@ -157,19 +164,20 @@ static const char *bg_state_name(uint8_t s) {
 }
 
 /* EG_BG <frame> st=<state> ev=<event> chg=<% cells changed> g=<frame/bg correlation %>
- *   mean=<frame>/<bg> kept=<n> drop=<n> [x0,y0,x1,y1 fg=<% differing cells> K|D] ...
+ *   mean=<frame>/<bg> kept=<n> drop=<n> free=<%> [x0,y0,x1,y1 fg=<% differing cells> K|D] ...
+ * chg and g are over the free cells (outside people; free=100: all cells).
  * Printed for frames with boxes or an event, else every 10 frames. fg=255:
- * not tested (no background yet, or held after an illumination change). */
+ * not tested (no background yet). */
 static void print_bg_diag(uint8_t force) {
 #if EG_BG_DIAG
   uint8_t i, kept = 0;
   if (!force && bgm.n_in == 0 && bgm.event == EG_BG_EV_NONE) return;
   for (i = 0; i < bgm.n_in; i++) kept += !bgm.in_drop[i];
-  printf("EG_BG %u st=%s ev=%s chg=%u g=%d mean=%u/%u kept=%u drop=%u",
+  printf("EG_BG %u st=%s ev=%s chg=%u g=%d mean=%u/%u kept=%u drop=%u free=%u",
          (unsigned)eg.frame_index, bg_state_name(bgm.state),
          bgm.event == EG_BG_EV_LEARNED ? "learned" : bgm.event == EG_BG_EV_LIGHT ? "light" : "-",
          (unsigned)bgm.changed_pct, (int)bgm.g_ncc, (unsigned)bgm.mean_cur, (unsigned)bgm.mean_bg,
-         (unsigned)kept, (unsigned)(bgm.n_in - kept));
+         (unsigned)kept, (unsigned)(bgm.n_in - kept), (unsigned)bgm.free_pct);
   for (i = 0; i < bgm.n_in; i++) {
     printf(" [%d,%d,%d,%d fg=%u %c]", bgm.in_box[i].x0, bgm.in_box[i].y0, bgm.in_box[i].x1,
            bgm.in_box[i].y1, (unsigned)bgm.in_fg[i], bgm.in_drop[i] ? 'D' : 'K');
@@ -293,13 +301,16 @@ static void __attribute__((unused)) postprocess_and_report(void) {
 #if EG_BG_ENABLE
   eg_detect(&eg, nnpa_output_ptr());
   if (bg_sampled) {
-    eg_bg_frame(&bgm);                            /* state machine, illumination test */
-    eg.n_dets = eg_bg_gate(&bgm, eg.dets, eg.n_dets);   /* HOLD: removes all */
+    /* state machine, illumination test; hold: no new tracks */
+    eg.no_new_tracks = eg_bg_frame(&bgm, eg.dets, eg.n_dets);
+    eg.n_dets = eg_bg_gate(&bgm, eg.dets, eg.n_dets);
   } else {
     bgm.n_in = 0;
     bgm.event = EG_BG_EV_NONE;
+    eg.no_new_tracks = 0;
   }
   crossed = eg_track(&eg);
+  eg.no_new_tracks = 0;
   if (bg_sampled) eg_bg_update(&bgm, &eg);
 #else
   crossed = eg_process_frame(&eg, nnpa_output_ptr());
@@ -368,8 +379,10 @@ int main() {
   colibrySCU->regmap->scu_core_msg_0.word = MSG_NO_STREAMING;
   colibrySCU->regmap->scu_core_msg_1.word = 0;
 
-  // nRF: disable its low-frequency clock output (saves power)
-  colibryBoard.spim0_tx_buff[0] = APP_SPI_LFCLK_DIS_OPCODE;
+  // nRF low-frequency clock output: off saves a few uA; on clocks the RTC
+  // that wakes the sleep between frames (EG_SLEEP_WAKE_MS). Sent explicitly
+  // both ways: the nRF keeps the last setting across a Colibry reboot.
+  colibryBoard.spim0_tx_buff[0] = EG_SLEEP_WAKE_MS ? APP_SPI_LFCLK_EN_OPCODE : APP_SPI_LFCLK_DIS_OPCODE;
   colibryBoard.spim0_exchange(1);
 
   // Load the model (.nnpa) from external flash into the NNPA
@@ -398,6 +411,7 @@ int main() {
   cfg.static_pct = EG_STATIC_PCT;
   cfg.side_confirm = 1;              /* set from EG_SIDE_CONFIRM_MS by apply_fps() */
   cfg.min_travel_px = EG_MIN_TRAVEL_PX;
+  cfg.moved_px = EG_BG_MOVED_PX;
   cfg.invert_direction = EG_COUNT_INVERT;
   cfg.line_orient = EG_LINE_ORIENT;
   cfg.line_pos_px = EG_LINE_POS_PX;
@@ -414,7 +428,9 @@ int main() {
     bcfg.change_level = EG_BG_CHANGE_LEVEL;
     bcfg.light_pct = EG_BG_LIGHT_PCT;
     bcfg.light_ncc = EG_BG_LIGHT_NCC;
+    bcfg.light_all_pct = EG_BG_LIGHT_ALL_PCT;
     bcfg.margin = EG_BG_MARGIN_CELLS;
+    bcfg.hold_margin = EG_BG_HOLD_MARGIN_CELLS;
     eg_bg_init(&bgm, &bcfg);         /* frame counts set by apply_fps() */
   }
 #endif
@@ -422,12 +438,18 @@ int main() {
 
   // Power optimisation (same as vendor example). The external flash is no
   // longer needed once the model is in NNPA memory.
+#if EG_SLEEP_WAKE_MS == 0
   colibryPORT->regmap->port_lfxo_cfg.word = LFXO_MODE_OFF;
+#endif
   colibryBoard.extflash_power_disable();
   colibryBoard.configure_lowpower_io();
   colibrySCU->regmap->scu_periph_clk_en.word = SCU_APB_CLK_EN_MASK | SCU_DMA_CLK_EN_MASK |
     SCU_UART_CLK_EN_MASK | SCU_CAMIF_CLK_EN_MASK | SCU_ISP_CLK_EN_MASK | SCU_DBGM_CLK_EN_MASK |
-    SCU_NNPA_CLK_EN_MASK | SCU_PORT_CLK_EN_MASK | SCU_SPIS_CLK_EN_MASK | SCU_SPIM0_CLK_EN_MASK;
+    SCU_NNPA_CLK_EN_MASK | SCU_PORT_CLK_EN_MASK | SCU_SPIS_CLK_EN_MASK | SCU_SPIM0_CLK_EN_MASK
+#if EG_SLEEP_WAKE_MS > 0
+    | SCU_RTC_CLK_EN_MASK
+#endif
+    ;
   nb_sram_buffers_used = ((uint32_t) &__sram_user_start - 0x10000000) / sram_buffers_size + 1;
   colibrySCU->regmap->sram_cuts_pd_ctrl.word = (uint32_t) ~((1 << nb_sram_buffers_used) - 1);
 
@@ -469,10 +491,12 @@ int main() {
          EG_CONTAIN_PCT, (unsigned)eg.cfg.static_frames, EG_STATIC_PCT, EG_MATCH_MAX_DIST_PX,
          (unsigned)eg.cfg.max_missed, EG_COUNT_INVERT, (unsigned)eg_fps);
 #if EG_BG_ENABLE
-  printf("EG_BG_CFG fg=%u/%u%% shift=%u flat=%u light=%u%%/%d change=%u boot=%u learn=%u hold=%u alpha=1/%u\n",
+  printf("EG_BG_CFG fg=%u/%u%% shift=%u flat=%u light=%u%%/%d|%u%% change=%u boot=%u learn=%u hold=%u alpha=1/%u "
+         "margin=%u/%u\n",
          EG_BG_FG_LEVEL, EG_BG_FG_PCT, EG_BG_SHIFT_CELLS, EG_BG_FLAT_STD, EG_BG_LIGHT_PCT,
-         EG_BG_LIGHT_NCC, EG_BG_CHANGE_LEVEL, (unsigned)bgm.cfg.boot_frames,
-         (unsigned)bgm.cfg.learn_frames, (unsigned)bgm.cfg.hold_frames, 1u << bgm.cfg.alpha_shift);
+         EG_BG_LIGHT_NCC, EG_BG_LIGHT_ALL_PCT, EG_BG_CHANGE_LEVEL, (unsigned)bgm.cfg.boot_frames,
+         (unsigned)bgm.cfg.learn_frames, (unsigned)bgm.cfg.hold_frames, 1u << bgm.cfg.alpha_shift,
+         EG_BG_MARGIN_CELLS, EG_BG_HOLD_MARGIN_CELLS);
 #endif
 #if !EG_MODEL_PARAMS_GENERATED
   printf("WARNING: model_params.h is a placeholder; run tools/gen_model_params.py\n");
@@ -499,7 +523,22 @@ int main() {
          * the preview copy (the SPIS DMA needs clocks). Otherwise poll in
          * RECEIVING_IMG with clocks on. Old loop: slept until the pin was high,
          * which at 4 fps could sleep through a readout and cut the frame. */
-        while (!frame_landed() && eg_pin_rises == rises_at_land && !pc_downloading()) {
+        /* Not while the exposure pin is high either: that exposure's readout
+         * comes next (its rise may have been counted before the last frame
+         * landed). The RTC backstop ends the sleep after ~2 frame periods. */
+        uint32_t t0 = eg_rtc_ticks;
+        uint32_t max_ticks = EG_SLEEP_WAKE_MS ? (2000u / eg_fps) / EG_SLEEP_WAKE_MS + 2u : 0u;
+        while (!frame_landed() && eg_pin_rises == rises_at_land && !pc_downloading() &&
+               colibryPORT->dio_in_val_get(camera_img_start_dio) == 0) {
+          if (max_ticks && eg_rtc_ticks - t0 >= max_ticks) {
+            st_wake_to++;
+            printf("EG_DIAG sleep backstop %u: no exposure edge in %u ms, pin=%u rises=%u camif_cnt=%u\n",
+                   (unsigned)st_wake_to, (unsigned)((eg_rtc_ticks - t0) * EG_SLEEP_WAKE_MS),
+                   (unsigned)colibryPORT->dio_in_val_get(camera_img_start_dio), (unsigned)eg_pin_rises,
+                   (unsigned)CAMIF_reg->camif_img_count.fields.img_count);
+            printf_flush();
+            break;
+          }
           colibryBoard.enter_low_power(LOW_POWER_CLOCK_OFF_MODE);
         }
       }
@@ -529,6 +568,9 @@ int main() {
         if (frame_pin_ok) {             // count every exposure start from now on
           colibryPORT->dio_int_clear(camera_img_start_dio);
           colibryPORT->dio_int_rise_en_set(camera_img_start_dio);
+#if EG_SLEEP_WAKE_MS > 0
+          colibryRTC->start_repeated_event(EG_SLEEP_WAKE_MS, eg_rtc_tick);
+#endif
         }
       }
       CAMERA_API_CALL(colibryBoard.camera_model, clearFrameStartIrq());
@@ -677,11 +719,11 @@ int main() {
 #endif
       if (print_stats) {       // after inference: UART time doesn't delay the clock gating
         printf("EG_FRAME %u received (camif img_count=%u) fps=%u cam_missed=%u skipped=%u ovf=%u "
-               "sizeerr=%u late=%u mean=%u top=%u mid=%u bot=%u\n",
+               "sizeerr=%u late=%u mean=%u top=%u mid=%u bot=%u wake_to=%u rtc=%u\n",
                (unsigned)frames_received, (unsigned)last_cam_count, (unsigned)eg_fps,
                (unsigned)st_cam_missed, (unsigned)st_skipped, (unsigned)st_ovf, (unsigned)st_size_err,
                (unsigned)st_late, (unsigned)means[0], (unsigned)means[1], (unsigned)means[2],
-               (unsigned)means[3]);
+               (unsigned)means[3], (unsigned)st_wake_to, (unsigned)eg_rtc_ticks);
         printf_flush();
       }
       handle_pc_commands();

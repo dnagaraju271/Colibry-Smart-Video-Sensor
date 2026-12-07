@@ -96,7 +96,7 @@ def run(session, args, cfg):
         img = np.asarray(Image.open(s["path"]).convert("L"))
         if args.lamp:
             img = lamp(img, k, args.lamp)
-        suppress = bg.frame(eg_bg.cells_of_image(img))
+        suppress = bg.frame(eg_bg.cells_of_image(img), s["boxes"])
         kept = bg.gate(s["boxes"])
         dec = bg.decisions
         bg.update(kept)          # replay has no tracks: protect the kept boxes
@@ -144,19 +144,18 @@ def track_replay(session, rows, near, fps):
         i = bisect.bisect_left(keys, f["frame"])
         cand = [keys[j] for j in (i - 1, i) if 0 <= j < len(keys) and abs(keys[j] - f["frame"]) <= near]
         boxes = []
+        no_new = any(snap[kf]["suppress"] for kf in cand)    # light hold: no new tracks
         for b in f["boxes"]:
             box = (b["x0"], b["y0"], b["x1"], b["y1"])
             drop = False
             for kf in cand:
                 r = snap[kf]
-                if r["suppress"]:
-                    drop = True
                 for db, _, dd in r["dec"]:
                     if dd and WR.iou_pct(box, db) >= 50:
                         drop = True
             if not drop:
                 boxes.append(b)
-        gated.append(dict(f, boxes=boxes, dets=len(boxes)))
+        gated.append(dict(f, boxes=boxes, dets=len(boxes), no_new=no_new))
     r0 = WR.replay(frames, board)
     r1 = WR.replay(gated, board)
     WR.report(phases, frames, [c[0] for c in r0], [c[1] for c in r0], [c[2] for c in r0],

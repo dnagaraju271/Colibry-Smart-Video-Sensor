@@ -46,6 +46,7 @@ void eg_default_config(eg_config_t *cfg) {
   cfg->line_hysteresis_px = 8;
   cfg->side_confirm       = 1;
   cfg->min_travel_px      = 30;
+  cfg->moved_px           = 24;
   cfg->invert_direction   = 0;
 }
 
@@ -349,6 +350,9 @@ static uint8_t update_tracks(eg_state_t *st) {
       set_track_box(tr, db);
       if (tr->hits < 255) tr->hits++;
       tr->missed = 0;
+      if (st->cfg.moved_px && (abs16((int16_t)(tr->cx - tr->ox)) >= st->cfg.moved_px ||
+                               abs16((int16_t)(tr->cy - tr->oy)) >= st->cfg.moved_px))
+        tr->moved = 1;
       update_static(st, tr, (int16_t)(db->x1 - db->x0));
 
       /* A side only counts after side_confirm matched frames on it, both
@@ -392,7 +396,7 @@ static uint8_t update_tracks(eg_state_t *st) {
 
   /* Start new tracks for unmatched detections. */
   for (d = 0; d < st->n_dets; d++) {
-    if (det_used[d]) continue;
+    if (det_used[d] || st->no_new_tracks) continue;
     for (t = 0; t < EG_MAX_TRACKS; t++) {
       if (!st->tracks[t].active) {
         eg_track_t *tr = &st->tracks[t];
@@ -403,6 +407,7 @@ static uint8_t update_tracks(eg_state_t *st) {
         set_track_box(tr, &st->dets[d]);
         tr->ax = tr->cx; tr->ay = tr->cy;
         tr->bx = (st->cfg.line_orient == EG_LINE_VERTICAL) ? tr->cx : tr->cy;
+        tr->ox = tr->cx; tr->oy = tr->cy;
         tr->mnx = tr->mxx = tr->cx;
         tr->mny = tr->mxy = tr->cy;
         tr->hits = 1;

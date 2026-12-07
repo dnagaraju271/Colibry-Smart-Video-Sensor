@@ -37,6 +37,12 @@
 #define EG_FRAME_PIN_TIMEOUT_MS    1500   /* first frame-start check; then fall back */
 #define EG_CALIB_FRAME             8      /* calibrate on this frame (AE settled) */
 #define EG_FRAME_TIMEOUT_MS        3000   /* print pipeline state if no frame arrives */
+#define EG_SLEEP_WAKE_MS           250    /* RTC wake-up tick during the PLL-off sleep between
+                                             frames; the sleep ends after ~2 frame periods without
+                                             an exposure edge (backstop: before this, a camera pin
+                                             that stopped toggling left the chip asleep for good,
+                                             seen twice on 2026-12-07). Keeps the nRF's 32 kHz
+                                             clock on (~1 uA). 0 = no RTC, no backstop (old). */
 
 /* ---- Detection / tracking (see eg_config_t) ---------------------------- */
 #define EG_SCORE_THRESHOLD         0.50f   /* best on held-out own scenes with EG_CONTAIN_PCT 70 */
@@ -73,24 +79,45 @@
  * sessions 143400 / 150007: static boxes (wall object, window glare) 0-2 %,
  * people 33-100 % (all 118 kept). In 142307 the camera was knocked twice; after a knock a
  * person in view is re-learned into the background (0-22 %) until they move.
- * Illumination: if more than EG_BG_LIGHT_PCT % of the cells change by more
- * than EG_BG_CHANGE_LEVEL while the frame keeps the scene's structure
- * (whole-frame correlation >= EG_BG_LIGHT_NCC %), the background is re-learned
- * (people protected) and tracking is suspended for EG_BG_HOLD_MS.
+ * Illumination: if more than EG_BG_LIGHT_PCT % of the free cells (outside
+ * this frame's boxes and the tracked people; all cells if fewer than 1/4 are
+ * free) change by more than EG_BG_CHANGE_LEVEL while keeping the scene's
+ * structure (correlation >= EG_BG_LIGHT_NCC %), or EG_BG_LIGHT_ALL_PCT % of
+ * them change whatever the structure, the background is re-learned
+ * (people's cells re-lit, not copied) and for EG_BG_HOLD_MS no new track may
+ * start; tracked people go on and still count. Board 2026-12-07: a walker
+ * close to the camera (60-90 % of the frame) was taken for a light change
+ * and the old hold (all boxes dropped) lost the count.
  * Slow update outside tracks and kept boxes, time constant EG_BG_TAU_MS.  */
 #define EG_BG_ENABLE               1
 #define EG_BG_BOOT_MS              5000
 #define EG_BG_LEARN_MS             1000
 #define EG_BG_FG_LEVEL             16
-#define EG_BG_FG_PCT               20
+#define EG_BG_FG_PCT               8      /* was 20. Board 2026-12-07 (walk 4, 11 passes): static boxes
+                                             0-4 % (2020 boxes), a walker half out of the frame or
+                                             entering a static false box 5-19 %: 20 counted 2/11
+                                             passes, 8 counts 9/11 in replay (6: 10/11). */
 #define EG_BG_SHIFT_CELLS          1
 #define EG_BG_FLAT_STD             4
 #define EG_BG_CHANGE_LEVEL         25
 #define EG_BG_LIGHT_PCT            60
 #define EG_BG_LIGHT_NCC            50
+#define EG_BG_LIGHT_ALL_PCT        90     /* >= this % of the free cells changed: light change
+                                             whatever the correlation. Board 2026-12-07: light
+                                             back on saturates (mean 240, NCC 38-47) for 4 frames;
+                                             a false box kept then was protected by the relearn
+                                             and stayed kept (fg 20) for 40 s. */
 #define EG_BG_HOLD_MS              1500
 #define EG_BG_TAU_MS               8000
 #define EG_BG_MARGIN_CELLS         1
+#define EG_BG_MOVED_PX             24     /* the background protects a track while it moves, and
+                                             after it has once moved this far (x or y) from where
+                                             it appeared (a person standing still). A box static
+                                             from birth (false positive) stops being protected
+                                             once the tracker calls it static (EG_STATIC_MS) and
+                                             fades into the background. Board 2026-12-07: a false
+                                             box at fg 10-12 % protected itself for minutes. */
+#define EG_BG_HOLD_MARGIN_CELLS    3      /* protection margin during a hold (people keep moving) */
 #define EG_BG_DIAG                 1      /* EG_BG line: per frame with boxes or an event, else every 10 frames */
 
 /* ---- Virtual counting line --------------------------------------------- */

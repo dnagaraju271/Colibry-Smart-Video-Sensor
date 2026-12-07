@@ -90,6 +90,10 @@ typedef struct {
   int16_t min_travel_px;       /* a crossing needs the centre this far from where
                                   the track was born (blocks box flicker on the line) */
   uint8_t invert_direction;    /* 0: moving to +x (image right) = in; 1: = out */
+  int16_t moved_px;            /* a track whose centre got this far from its birth
+                                  point (x or y) has 'moved' (a person, not a static
+                                  false box); the background keeps protecting it
+                                  when it stands still. 0 = never */
 } eg_config_t;
 
 typedef struct {
@@ -107,6 +111,8 @@ typedef struct {
   uint8_t  still;              /* matched frames in the current still streak */
   uint8_t  is_static;
   int16_t  bx;                 /* centre x (or y) where the track was born */
+  int16_t  ox, oy;             /* centre where the track was born */
+  uint8_t  moved;              /* centre once moved_px from (ox, oy); never cleared */
   int8_t   cand;               /* side seen in the latest frames ... */
   uint8_t  cand_n;             /* ... and for how many matched frames */
 } eg_track_t;
@@ -121,6 +127,8 @@ typedef struct {
   /* Per-frame results */
   eg_box_t dets[EG_MAX_DETECTIONS];
   uint8_t  n_dets;
+  uint8_t  no_new_tracks;      /* set by the caller for one frame: detections only
+                                  continue existing tracks (illumination hold) */
 
   /* Tracking state */
   eg_track_t tracks[EG_MAX_TRACKS];

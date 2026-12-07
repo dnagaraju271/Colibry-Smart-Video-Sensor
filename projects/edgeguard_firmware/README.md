@@ -261,6 +261,36 @@ python3 tools/gen_bg_golden.py && make test                                     
 make clean && make all board=EVBTINY mode=bgtest                                # same test on the board CPU
 ```
 
+**Board test 2026-12-07** (`walk_sessions/20261207_board_A`, logged headless with
+`tools/uart_log.py`; commands over SPIS with `tools/uart_log.py cmd` / `tools/eg_cmd.py`):
+
+- Empty room after boot and after a reboot: 0 visible, 0 counts (827 frames).
+- `EG_CMD_CALIB_BG` over SPIS: taken, `EG_BG_CALIB`, learned 1 s later.
+- Ceiling light on/off x2 (final firmware): 4 `light` events, each on the first
+  frame of the change, 0 counts. Lamp alone: no change in the image.
+- Standing still ~55 s: box kept at fg 63-90 % the whole time, not absorbed
+  (the tracker's static rule still hides it from `visible` after 5 s).
+- Found and fixed on the board: (1) a walker close to the camera (60-90 % of
+  the frame) was taken for a light change and the old hold dropped all boxes:
+  the light test now uses only the cells outside people, and a hold only blocks
+  new tracks; (2) `fg_pct` 20 dropped walkers half out of the frame or in front
+  of a static false box (5-19 %): now 8 (static boxes 0-4 % in 2020 samples);
+  walk 4 (11 passes) replays 1/1 -> 6/3; (3) the saturated frame when the light
+  comes back (NCC 28-47) missed the light test: `EG_BG_LIGHT_ALL_PCT`; (4) a
+  kept false box protected its own background: only tracks that move or have
+  moved (`EG_BG_MOVED_PX`) are protected. C == Python after each change
+  (`EG_BGTEST PASSED`, 16 golden frames).
+- Deep-sleep hang (twice, both with a big scene change): the PLL-off sleep
+  waited for an exposure edge that never came. Now the sleep is skipped while
+  the exposure pin is high and an RTC tick (`EG_SLEEP_WAKE_MS`, nRF 32 kHz clock
+  kept on) ends it after ~2 frame periods (`EG_DIAG sleep backstop`,
+  `wake_to=` on `EG_FRAME`); no hang since, `wake_to=0`.
+- Not the gate: with the camera as it is now (people in the top half of the
+  image) the right side is detected late, so right-to-left walkers often get
+  fewer than `side_confirm` frames on their start side, and walk 5 counted 0/2
+  (2/2 walked); a replay without the gate counts no more. Tracker/view issue,
+  to look at separately.
+
 ## Step 5: BLE
 
 On the Mac: `pip install bleak && python tools/ble_receiver.py`

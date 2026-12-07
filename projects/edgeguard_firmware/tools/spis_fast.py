@@ -84,6 +84,33 @@ def open_uart(dev=UART_URL, timeout=0.2):
     return serial.Serial(dev, 115200, timeout=timeout)
 
 
+def send_command(intf, value, timeout=5.0):
+    """Write a command to SCU_CORE_MSG_1 and wait until the firmware has taken
+    it (cleared the register). Reads that land while the chip sleeps between
+    frames (PLL off) echo SPIS_NOP_OPCODE and are ignored; a write that did not
+    land (never read back) is repeated. Returns True when taken."""
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        r = intf.mmap_read(SCU_CORE_MSG1)
+        if r not in (0, SPIS_NOP_OPCODE, value):      # another command still pending
+            time.sleep(0.02)
+            continue
+        if r == SPIS_NOP_OPCODE:
+            continue
+        intf.mmap_write(SCU_CORE_MSG1, value)
+        seen, t1 = False, time.time()
+        while time.time() - t1 < 1.0:
+            r = intf.mmap_read(SCU_CORE_MSG1)
+            if r == value:
+                seen = True                            # landed, not taken yet
+            elif r == 0 and seen:
+                return True                            # taken
+            elif r == 0 and time.time() - t1 > 0.3:
+                break                                  # never seen: write again
+            time.sleep(0.01)
+    return False
+
+
 def close(intf):
     """Release the FTDI cleanly (the next session then starts in step)."""
     try:

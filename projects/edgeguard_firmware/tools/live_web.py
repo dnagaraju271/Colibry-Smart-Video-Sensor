@@ -233,22 +233,21 @@ args_min_change = [2.0]
 
 
 def send_commands(intf):
-    """One pending command per call; the board consumes MSG_1 once per frame."""
+    """One pending command per call, written and confirmed with
+    spis_fast.send_command (the board takes MSG_1 once per frame)."""
     if not (S.cmd_reset or S.cmd_fps or S.cmd_calib):
         return
-    if intf.mmap_read(FAST.SCU_CORE_MSG1) != 0:
-        return                                   # previous command not taken yet
     if S.cmd_reset:
-        intf.mmap_write(FAST.SCU_CORE_MSG1, EG_CMD_RESET_COUNTS)
+        ok = FAST.send_command(intf, EG_CMD_RESET_COUNTS)
         S.cmd_reset = False
-        S.log("phases.jsonl", {"t": time.time(), "event": "counts_reset_sent"})
+        S.log("phases.jsonl", {"t": time.time(), "event": "counts_reset_sent", "taken": ok})
     elif S.cmd_calib:
-        intf.mmap_write(FAST.SCU_CORE_MSG1, EG_CMD_CALIB_BG)
+        ok = FAST.send_command(intf, EG_CMD_CALIB_BG)
         S.cmd_calib = False
-        S.log("phases.jsonl", {"t": time.time(), "event": "calib_bg_sent"})
+        S.log("phases.jsonl", {"t": time.time(), "event": "calib_bg_sent", "taken": ok})
     elif S.cmd_fps:
-        intf.mmap_write(FAST.SCU_CORE_MSG1, FAST.EG_CMD_SET_FPS | S.cmd_fps)
-        S.log("phases.jsonl", {"t": time.time(), "event": "fps_sent", "fps": S.cmd_fps})
+        ok = FAST.send_command(intf, FAST.EG_CMD_SET_FPS | S.cmd_fps)
+        S.log("phases.jsonl", {"t": time.time(), "event": "fps_sent", "fps": S.cmd_fps, "taken": ok})
         S.cmd_fps = None
 
 

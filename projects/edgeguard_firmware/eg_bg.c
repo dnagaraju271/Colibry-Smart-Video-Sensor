@@ -8,16 +8,19 @@
 #define BG8(bg, i) ((uint8_t)(((uint32_t)(bg)->bg[i] + 128u) >> 8))
 
 static int mask_get(const eg_bg_t *bg, int i) { return (bg->mask[i >> 3] >> (i & 7)) & 1; }
+static int bit_get(const uint8_t *m, int i) { return (m[i >> 3] >> (i & 7)) & 1; }
 
 void eg_bg_default_config(eg_bg_config_t *c) {
   c->fg_level = 16;
-  c->fg_pct = 20;
+  c->fg_pct = 8;
   c->shift = 1;
   c->flat_std = 4;
   c->change_level = 25;
   c->light_pct = 60;
   c->light_ncc = 50;
+  c->light_all_pct = 90;
   c->margin = 1;
+  c->hold_margin = 3;
   c->alpha_shift = 6;
   c->boot_frames = 40;
   c->learn_frames = 8;
@@ -28,6 +31,7 @@ void eg_bg_init(eg_bg_t *bg, const eg_bg_config_t *cfg) {
   memset(bg, 0, sizeof(*bg));
   bg->cfg = *cfg;
   bg->state = EG_BG_WAIT;
+  bg->free_pct = 100;
 }
 
 void eg_bg_calibrate(eg_bg_t *bg) {
@@ -177,6 +181,44 @@ void eg_bg_box_cells(const eg_box_t *b, int *cx0, int *cy0, int *cx1, int *cy1) 
   grow(cy0, cy1, EG_BG_H);
 }
 
+/* Mark the cells of a box (+ margin) in a bitset */
+static void set_box(uint8_t *bits, const eg_box_t *b, int m) {
+  int cx0, cy0, cx1, cy1, x, y;
+  eg_bg_box_cells(b, &cx0, &cy0, &cx1, &cy1);
+  cx0 = clampi(cx0 - m, 0, EG_BG_W); cx1 = clampi(cx1 + m, 0, EG_BG_W);
+  cy0 = clampi(cy0 - m, 0, EG_BG_H); cy1 = clampi(cy1 + m, 0, EG_BG_H);
+  for (y = cy0; y < cy1; y++)
+    for (x = cx0; x < cx1; x++) {
+      int i = y * EG_BG_W + x;
+      bits[i >> 3] |= (uint8_t)(1u << (i & 7));
+    }
+}
+
+/* Correlation (percent) of frame and background over the cells not in 'excl'
+ * (all cells if excl is NULL); EG_BG_FLAT if both are flat. */
+static int16_t masked_ncc(const eg_bg_t *bg, const uint8_t *excl) {
+  int64_t n = 0, sc = 0, sb = 0, scc = 0, sbb = 0, scb = 0, vc, vb, cov, flat, den, r;
+  int i;
+  for (i = 0; i < EG_BG_CELLS; i++) {
+    if (excl && bit_get(excl, i)) continue;
+    {
+      int64_t c = bg->cur[i], b = BG8(bg, i);
+      n++; sc += c; sb += b; scc += c * c; sbb += b * b; scb += c * b;
+    }
+  }
+  vc = n * scc - sc * sc;
+  vb = n * sbb - sb * sb;
+  cov = n * scb - sc * sb;
+  flat = (int64_t)bg->cfg.flat_std * bg->cfg.flat_std * n * n;
+  if (vb < flat) return vc < flat ? EG_BG_FLAT : 0;
+  if (vc < flat) return 0;
+  den = (int64_t)isqrt64((uint64_t)vc) * (int64_t)isqrt64((uint64_t)vb);
+  r = cov * 100 / den;
+  if (r > 100) r = 100;
+  if (r < -100) r = -100;
+  return (int16_t)r;
+}
+
 /* ---- Relearn after an illumination change -------------------------------
  * Background = frame, except protected cells (people seen before the
  * change): there the old background is re-lit with the gain / offset that
@@ -216,9 +258,10 @@ static void relearn(eg_bg_t *bg) {
 }
 
 /* ---- Per-frame state machine ------------------------------------------- */
-uint8_t eg_bg_frame(eg_bg_t *bg) {
+uint8_t eg_bg_frame(eg_bg_t *bg, const eg_box_t *dets, uint8_t n) {
   const eg_bg_config_t *c = &bg->cfg;
-  uint32_t i, changed = 0, scur = 0, sbg = 0;
+  uint32_t i, changed = 0, scur = 0, sbg = 0, n_free = 0;
+  const uint8_t *excl;
   bg->event = EG_BG_EV_NONE;
 
   if (bg->state == EG_BG_WAIT) {
@@ -241,20 +284,31 @@ uint8_t eg_bg_frame(eg_bg_t *bg) {
     return 0;
   }
 
+  /* Global test over the cells outside people: last frame's protected cells
+   * and this frame's boxes (+margin). A person close to the camera covers
+   * most of the frame and is not a light change. Too few free cells: all. */
+  memcpy(bg->excl, bg->mask, sizeof(bg->excl));
+  if (n > EG_MAX_DETECTIONS) n = EG_MAX_DETECTIONS;
+  for (i = 0; i < n; i++) set_box(bg->excl, &dets[i], c->margin);
+  for (i = 0; i < EG_BG_CELLS; i++) n_free += !bit_get(bg->excl, (int)i);
+  excl = n_free >= EG_BG_CELLS / 4 ? bg->excl : 0;
+  if (!excl) n_free = EG_BG_CELLS;
   for (i = 0; i < EG_BG_CELLS; i++) {
     int d = (int)bg->cur[i] - (int)BG8(bg, i);
     if (d < 0) d = -d;
-    if (d > c->change_level) changed++;
+    if ((!excl || !bit_get(excl, (int)i)) && d > c->change_level) changed++;
     scur += bg->cur[i];
     sbg += BG8(bg, i);
   }
-  bg->changed_pct = (uint8_t)(changed * 100 / EG_BG_CELLS);
-  bg->g_ncc = (int8_t)eg_bg_region_ncc(bg, 0, 0, EG_BG_W, EG_BG_H);
+  bg->free_pct = (uint8_t)(n_free * 100 / EG_BG_CELLS);
+  bg->changed_pct = (uint8_t)(changed * 100 / n_free);
+  bg->g_ncc = (int8_t)masked_ncc(bg, excl);
   bg->mean_cur = (uint8_t)(scur / EG_BG_CELLS);
   bg->mean_bg = (uint8_t)(sbg / EG_BG_CELLS);
 
   if (bg->state == EG_BG_READY) {
-    if (bg->changed_pct >= c->light_pct && bg->g_ncc >= c->light_ncc) {
+    if ((bg->changed_pct >= c->light_pct && bg->g_ncc >= c->light_ncc) ||
+        bg->changed_pct >= c->light_all_pct) {
       bg->state = EG_BG_HOLD; bg->count = 0;
       relearn(bg);
       bg->event = EG_BG_EV_LIGHT; bg->n_light++;
@@ -262,7 +316,7 @@ uint8_t eg_bg_frame(eg_bg_t *bg) {
     }
     return 0;
   }
-  /* HOLD: follow the frame while auto-exposure settles */
+  /* HOLD: follow the frame while auto-exposure settles (people re-lit) */
   relearn(bg);
   if (++bg->count >= c->hold_frames) { bg->state = EG_BG_READY; bg->count = 0; return 0; }
   return 1;
@@ -276,9 +330,7 @@ uint8_t eg_bg_gate(eg_bg_t *bg, eg_box_t *dets, uint8_t n) {
   for (i = 0; i < n; i++) {
     uint8_t fg = EG_BG_FG_UNKNOWN, drop = 0;
     bg->in_box[i] = dets[i];
-    if (bg->state == EG_BG_HOLD) {
-      drop = 1;
-    } else if (bg->state == EG_BG_READY) {
+    if (bg->state == EG_BG_READY || bg->state == EG_BG_HOLD) {
       int cx0, cy0, cx1, cy1;
       eg_bg_box_cells(&dets[i], &cx0, &cy0, &cx1, &cy1);
       fg = eg_bg_region_fg(bg, cx0, cy0, cx1, cy1);
@@ -293,25 +345,23 @@ uint8_t eg_bg_gate(eg_bg_t *bg, eg_box_t *dets, uint8_t n) {
 }
 
 /* ---- Slow update ---------------------------------------------------------- */
-static void protect(eg_bg_t *bg, const eg_box_t *b) {
-  int cx0, cy0, cx1, cy1, x, y, m = bg->cfg.margin;
-  eg_bg_box_cells(b, &cx0, &cy0, &cx1, &cy1);
-  cx0 = clampi(cx0 - m, 0, EG_BG_W); cx1 = clampi(cx1 + m, 0, EG_BG_W);
-  cy0 = clampi(cy0 - m, 0, EG_BG_H); cy1 = clampi(cy1 + m, 0, EG_BG_H);
-  for (y = cy0; y < cy1; y++)
-    for (x = cx0; x < cx1; x++) {
-      int i = y * EG_BG_W + x;
-      bg->mask[i >> 3] |= (uint8_t)(1u << (i & 7));
-    }
-}
-
 void eg_bg_update(eg_bg_t *bg, const eg_state_t *st) {
-  int i;
-  if (bg->state != EG_BG_READY) return;   /* HOLD keeps the mask of the frame before the change */
+  int i, m;
+  if (bg->state != EG_BG_READY && bg->state != EG_BG_HOLD) return;
+  m = bg->state == EG_BG_HOLD ? bg->cfg.hold_margin : bg->cfg.margin;
   memset(bg->mask, 0, sizeof(bg->mask));
-  for (i = 0; i < EG_MAX_TRACKS; i++)
-    if (st->tracks[i].active) protect(bg, &st->tracks[i].box);
-  for (i = 0; i < st->n_dets; i++) protect(bg, &st->dets[i]);
+  /* People: tracks that move or have moved. A track static since it appeared
+   * is a false box: not protected, the slow update absorbs it. Every
+   * detection has a track (new ones start this frame), except during a hold
+   * (no new tracks): then the kept boxes are protected directly. */
+  for (i = 0; i < EG_MAX_TRACKS; i++) {
+    const eg_track_t *t = &st->tracks[i];
+    if (t->active && (!t->is_static || t->moved)) set_box(bg->mask, &t->box, m);
+  }
+  if (bg->state == EG_BG_HOLD) {
+    for (i = 0; i < st->n_dets; i++) set_box(bg->mask, &st->dets[i], m);
+    return;                               /* relearn() follows the frame meanwhile */
+  }
   for (i = 0; i < EG_BG_CELLS; i++) {
     if (!mask_get(bg, i)) {
       int32_t d = ((int32_t)bg->cur[i] << 8) - (int32_t)bg->bg[i];
