@@ -90,6 +90,11 @@ UART log capture used below (`/dev/ttyUSB2`, 115200):
 stty -F /dev/ttyUSB2 115200 raw -echo -ixon -ixoff cs8 -cstopb -parenb
 cat /dev/ttyUSB2 | tee uart.log
 ```
+**2026-12-17:** in the VM this kernel-tty capture read 0 bytes while the board
+was printing. Use `python tools/uart_log.py run <session> --seconds N` (pyftdi,
+`~/colibry-flash-env/bin/python`); it writes `<session>/uart.jsonl`. It holds the
+probe: stop it before flashing. Flashing also needs the board **powered** (the
+flash chip is on the board's supply); a flash with the board off has no effect.
 
 ## Step 1–2: camera frames on the PC (the current blocker)
 

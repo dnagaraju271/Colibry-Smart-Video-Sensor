@@ -147,6 +147,9 @@ void eg_default_config(eg_config_t *cfg);
 /* Initialize state and precompute lookup tables. Call once at boot. */
 void eg_init(eg_state_t *st, const eg_config_t *cfg);
 
+/* Change the detection score threshold at run time (tracks are kept). */
+void eg_set_score_threshold(eg_state_t *st, float score_threshold);
+
 /* Reset tracks and counters (keeps config/tables). */
 void eg_reset(eg_state_t *st);
 

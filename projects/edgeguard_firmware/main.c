@@ -22,7 +22,11 @@
 #include "app_config.h"
 #include "edgeguard_postproc.h"
 #include "eg_bg.h"
+#ifdef EG_MODEL_PARAMS_FILE                /* make ... model_params=model_params_aidge_v1.h */
+#include EG_MODEL_PARAMS_FILE
+#else
 #include "model_params.h"
+#endif
 
 /* Low-power steps (app_config.h): EG_LP(n) is true from step n on. */
 #define EG_LP(n) (EG_MODE == EG_MODE_RUN && EG_LOW_POWER >= (n))
@@ -216,6 +220,18 @@ static uint32_t frames_for_ms(uint32_t ms, uint32_t max) {
   return n;
 }
 
+#if EG_LP(4) && EG_LP_FAST
+/* Relaxed tracking while idle and for EG_LP_FAST_WINDOW_MS after a wake
+ * (app_config.h, EG_LP_FAST): a walker seen in few frames still counts. */
+static uint8_t lp_relaxed = 1;
+static void lp_apply_relaxed(void) {
+  if (lp_relaxed) eg.cfg.side_confirm = 1;
+  eg.cfg.min_travel_px = lp_relaxed ? EG_LP_FAST_TRAVEL_PX : EG_MIN_TRAVEL_PX;
+  eg.cfg.match_max_dist_px = lp_relaxed ? EG_LP_FAST_MATCH_DIST_PX : EG_MATCH_MAX_DIST_PX;
+  eg_set_score_threshold(&eg, lp_relaxed ? EG_LP_FAST_SCORE : EG_SCORE_THRESHOLD);
+}
+#endif
+
 static void apply_fps(void) {
   eg.cfg.static_frames = EG_STATIC_MS ? (uint8_t)frames_for_ms(EG_STATIC_MS, 255) : 0;
   eg.cfg.max_missed = (uint8_t)frames_for_ms(EG_MAX_MISSED_MS, 255);
@@ -230,6 +246,9 @@ static void apply_fps(void) {
     bgm.cfg.learn_frames = (uint16_t)frames_for_ms(EG_BG_LEARN_MS, 65535);
     bgm.cfg.hold_frames = (uint16_t)frames_for_ms(EG_BG_HOLD_MS, 65535);
   }
+#endif
+#if EG_LP(4) && EG_LP_FAST
+  lp_apply_relaxed();                /* after side_confirm above */
 #endif
 }
 
@@ -375,11 +394,53 @@ static void ble_opcode(uint8_t op) {
   colibryBoard.spim0_exchange(1);
 }
 
+#if EG_BLE_ENABLE && EG_BLE_VBAT
+/* VBAT: read with the heartbeat/boot counts message, sent EG_BLE_VBAT_DELAY_MS
+ * later as its own message (id EG_BLE_VBAT_ID, same seq as the counts). */
+static uint8_t vbat_pending = 0;
+static uint32_t vbat_tick = 0;
+static uint8_t vbat_seq = 0;
+static char vbat_why = 'H';
+static int16_t vbat_adc = 0;
+
+static uint16_t vbat_mv_from_adc(int16_t adc) {
+  return adc <= 0 ? 0 : (uint16_t)(((uint32_t)adc * 45u) / 16u);
+}
+
+static void ble_send_vbat(void) {
+  uint16_t mv = vbat_mv_from_adc(vbat_adc);
+  uint16_t raw = (uint16_t)vbat_adc;
+  colibryBoard.spim0_tx_buff[0] = APP_SPI_RF_BRIDGE_OPCODE;
+  colibryBoard.spim0_tx_buff[1] = EG_BLE_VBAT_ID & 0xFF;
+  colibryBoard.spim0_tx_buff[2] = (EG_BLE_VBAT_ID >> 8) & 0xFF;
+  colibryBoard.spim0_tx_buff[3] = vbat_seq;
+  colibryBoard.spim0_tx_buff[4] = mv & 0xFF;
+  colibryBoard.spim0_tx_buff[5] = (mv >> 8) & 0xFF;
+  colibryBoard.spim0_tx_buff[6] = raw & 0xFF;
+  colibryBoard.spim0_tx_buff[7] = (raw >> 8) & 0xFF;
+  colibryBoard.spim0_tx_buff[8] = (uint8_t)vbat_why;
+  colibryBoard.spim0_exchange(9);
+#if EG_LP(5)
+  ble_adv_tick = eg_rtc_ticks;       /* the VBAT message gets a full burst too */
+#endif
+  vbat_pending = 0;
+  printf("EG_BLE V seq=%u vbat=%umV adc=%d\n", (unsigned)vbat_seq, (unsigned)mv, (int)vbat_adc);
+  printf_flush();
+}
+#endif
+
 static void ble_send_counts(char why) {
 #if EG_BLE_ENABLE
   static uint8_t seq = 0;
   uint32_t in = eg.count_in, out = eg.count_out;
   uint8_t vis = eg_visible_people(&eg);
+#if EG_BLE_VBAT
+  const uint8_t want_vbat = (why == 'H' || why == 'B');
+  if (want_vbat) {
+    ble_opcode(APP_SPI_GET_VBAT_OPCODE); /* result comes back in the next exchange */
+    colibrySCU->delay_ms(10);          /* let the nRF sample and release its SPIS buffer */
+  }
+#endif
   colibryBoard.spim0_tx_buff[0] = APP_SPI_RF_BRIDGE_OPCODE;
   colibryBoard.spim0_tx_buff[1] = EG_BLE_DEMO_ID & 0xFF;
   colibryBoard.spim0_tx_buff[2] = (EG_BLE_DEMO_ID >> 8) & 0xFF;
@@ -390,6 +451,15 @@ static void ble_send_counts(char why) {
   colibryBoard.spim0_tx_buff[7] = (out >> 8) & 0xFF;
   colibryBoard.spim0_tx_buff[8] = vis;
   colibryBoard.spim0_exchange(9);
+#if EG_BLE_VBAT
+  if (want_vbat) {
+    vbat_adc = (int16_t)((colibryBoard.spim0_rx_buff[0] << 8) | colibryBoard.spim0_rx_buff[1]);
+    vbat_seq = seq;
+    vbat_why = why;
+    vbat_pending = 1;
+  }
+  if (vbat_pending) vbat_tick = eg_rtc_ticks; /* a crossing delays VBAT: it keeps its airtime */
+#endif
 #if EG_LP(5)
   if (!ble_adv_on) {
     colibrySCU->delay_ms(10);        /* let the nRF release its SPIS buffer */
@@ -416,6 +486,9 @@ static void ble_frame_tick(uint8_t crossed) {
   const uint32_t hb_ms = EG_LP(5) ? EG_LP_BLE_HEARTBEAT_MS : EG_BLE_HEARTBEAT_MS;
   if (crossed) ble_send_counts('C');
   else if ((eg_rtc_ticks - ble_last_tick) * EG_TICK_MS >= hb_ms) ble_send_counts('H');
+#if EG_BLE_ENABLE && EG_BLE_VBAT
+  if (vbat_pending && (eg_rtc_ticks - vbat_tick) * EG_TICK_MS >= EG_BLE_VBAT_DELAY_MS) ble_send_vbat();
+#endif
 #if EG_LP(5) && EG_BLE_ENABLE
   if (ble_adv_on && (eg_rtc_ticks - ble_adv_tick) * EG_TICK_MS >= EG_LP_BLE_BURST_MS) {
     ble_opcode(APP_SPI_ADV_STOP_OPCODE);
@@ -428,6 +501,9 @@ static void ble_frame_tick(uint8_t crossed) {
   frames_since_ble++;
   if (crossed) ble_send_counts('C');
   else if (frames_since_ble >= eg_heartbeat_frames) ble_send_counts('H');
+#if EG_BLE_ENABLE && EG_BLE_VBAT
+  if (vbat_pending && (eg_rtc_ticks - vbat_tick) * EG_TICK_MS >= EG_BLE_VBAT_DELAY_MS) ble_send_vbat();
+#endif
 #endif
 }
 
@@ -445,6 +521,9 @@ static void set_fps(uint8_t fps) {
 
 static void adapt_fps(void) {
   static uint32_t quiet_frames = 0;
+#if EG_LP_FAST
+  static uint32_t wake_frame = 0;
+#endif
   uint8_t t, busy = eg.n_dets > 0;
   for (t = 0; t < EG_MAX_TRACKS && !busy; t++)
     busy = eg.tracks[t].active && !eg.tracks[t].is_static;
@@ -453,9 +532,24 @@ static void adapt_fps(void) {
 #endif
   if (busy) {
     quiet_frames = 0;
-    if (eg_fps != EG_LP_ACTIVE_FPS) set_fps(EG_LP_ACTIVE_FPS);
+    if (eg_fps != EG_LP_ACTIVE_FPS) {
+      set_fps(EG_LP_ACTIVE_FPS);
+#if EG_LP_FAST
+      wake_frame = eg.frame_index;   /* relaxed (still on from idle) until the window ends */
+#endif
+    }
+#if EG_LP_FAST
+    else if (lp_relaxed && eg.frame_index - wake_frame >= frames_for_ms(EG_LP_FAST_WINDOW_MS, 1000)) {
+      lp_relaxed = 0;                /* someone lingering: normal tracking at the active rate */
+      apply_fps();                   /* restores side_confirm, then lp_apply_relaxed() */
+      printf("EG_LP_RELAX 0 frame=%u\n", (unsigned)eg.frame_index);
+    }
+#endif
   } else if (eg_fps != EG_LP_IDLE_FPS && ++quiet_frames >= frames_for_ms(EG_LP_IDLE_AFTER_MS, 1000)) {
     quiet_frames = 0;
+#if EG_LP_FAST
+    lp_relaxed = 1;                  /* applied by set_fps -> apply_fps */
+#endif
     set_fps(EG_LP_IDLE_FPS);
   }
 }
@@ -548,7 +642,11 @@ int main() {
   colibryBoard.global_init(board_init_cfg);
 
 #if EG_LP(4)
+#if EG_NO_INFER
+  eg_fps = EG_LP_IDLE_FPS;           /* noinfer: adapt_fps never runs; measure at the idle rate */
+#else
   eg_fps = EG_LP_ACTIVE_FPS;         /* until the background is learned */
+#endif
 #endif
   colibrySCU->regmap->scu_core_msg_0.word = MSG_NO_STREAMING;
   colibrySCU->regmap->scu_core_msg_1.word = 0;
@@ -677,6 +775,12 @@ int main() {
          EG_LINE_HYSTERESIS_PX, (unsigned)eg.cfg.side_confirm, EG_MIN_TRAVEL_PX, EG_SIZE_GATE_X10,
          EG_CONTAIN_PCT, (unsigned)eg.cfg.static_frames, EG_STATIC_PCT, EG_MATCH_MAX_DIST_PX,
          (unsigned)eg.cfg.max_missed, EG_COUNT_INVERT, (unsigned)eg_fps);
+#if EG_LP(4) && EG_LP_FAST
+  printf("EG_LP_FAST idle=%u active=%u window=%u score=%u%% travel=%u dist=%u\n",
+         (unsigned)EG_LP_IDLE_FPS, (unsigned)EG_LP_ACTIVE_FPS, (unsigned)EG_LP_FAST_WINDOW_MS,
+         (unsigned)(EG_LP_FAST_SCORE * 100.0f + 0.5f), (unsigned)EG_LP_FAST_TRAVEL_PX,
+         (unsigned)EG_LP_FAST_MATCH_DIST_PX);
+#endif
 #if EG_BG_ENABLE
   printf("EG_BG_CFG fg=%u/%u%% shift=%u flat=%u light=%u%%/%d|%u%% change=%u boot=%u learn=%u hold=%u alpha=1/%u "
          "margin=%u/%u\n",
@@ -865,6 +969,14 @@ int main() {
       main_state = RUN_INFERENCE;
     }
     else if (main_state == RUN_INFERENCE) {
+#if EG_NO_INFER
+      /* Power measurement build (make ... noinfer=1): same camera readout,
+       * sleep and BLE timing, but no NNPA inference and no post-processing.
+       * Idle current minus this build's = inference (+ ~6 ms CPU) x fps. */
+      skip_frame = 1;
+      main_state = POST_PROC;
+      continue;
+#endif
       /* CAMIF/ISP clocks are off only while the NNPA runs, and only if we can
        * tell afterwards whether a readout overlapped (exposure pin). Old loop:
        * off until the end of post-processing (UART printing included). */

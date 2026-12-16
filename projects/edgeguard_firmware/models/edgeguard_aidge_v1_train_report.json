@@ -1,0 +1,84 @@
+{
+  "model": {
+    "dataset": "/home/nagaraju/edgeguard_data/board_cam_v1",
+    "own": "None",
+    "out": "/home/nagaraju/edgeguard_data/runs/aidge_v1_float",
+    "epochs": 6,
+    "batch": 32,
+    "lr": 0.0005,
+    "stem": 16,
+    "features": 32,
+    "blocks": 8,
+    "kernel": 5,
+    "init": "models/edgeguard_v2.keras"
+  },
+  "params": 16133,
+  "val_coco_160x120": [
+    {
+      "threshold": 0.25,
+      "tp": 400,
+      "fp": 1746,
+      "fn": 165,
+      "precision": 0.1864,
+      "recall": 0.708,
+      "f1": 0.2951,
+      "fp_per_image": 3.118,
+      "empty_images_with_detections": "165/173"
+    },
+    {
+      "threshold": 0.35,
+      "tp": 352,
+      "fp": 875,
+      "fn": 213,
+      "precision": 0.2869,
+      "recall": 0.623,
+      "f1": 0.3929,
+      "fp_per_image": 1.562,
+      "empty_images_with_detections": "143/173"
+    },
+    {
+      "threshold": 0.5,
+      "tp": 256,
+      "fp": 338,
+      "fn": 309,
+      "precision": 0.431,
+      "recall": 0.4531,
+      "f1": 0.4418,
+      "fp_per_image": 0.604,
+      "empty_images_with_detections": "99/173"
+    },
+    {
+      "threshold": 0.6,
+      "tp": 188,
+      "fp": 191,
+      "fn": 377,
+      "precision": 0.496,
+      "recall": 0.3327,
+      "f1": 0.3983,
+      "fp_per_image": 0.341,
+      "empty_images_with_detections": "64/173"
+    },
+    {
+      "threshold": 0.7,
+      "tp": 145,
+      "fp": 89,
+      "fn": 420,
+      "precision": 0.6197,
+      "recall": 0.2566,
+      "f1": 0.363,
+      "fp_per_image": 0.159,
+      "empty_images_with_detections": "36/173"
+    },
+    {
+      "threshold": 0.8,
+      "tp": 122,
+      "fp": 38,
+      "fn": 443,
+      "precision": 0.7625,
+      "recall": 0.2159,
+      "f1": 0.3366,
+      "fp_per_image": 0.068,
+      "empty_images_with_detections": "14/173"
+    }
+  ]
+}

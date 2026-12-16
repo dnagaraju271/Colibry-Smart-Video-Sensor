@@ -108,7 +108,22 @@ def layout_views(raw: np.ndarray):
     return out
 
 
+def onnx_output_quant(model: Path):
+    """Output scale / zero point of an AIDGE QDQ ONNX (tools/aidge/aidge_ptq.py)."""
+    import onnx
+    from onnx import numpy_helper
+    inits = {i.name: numpy_helper.to_array(i) for i in onnx.load(str(model)).graph.initializer}
+    return float(inits["grid_predictions.out_scale"]), int(inits["grid_predictions.out_zp"])
+
+
 def run_tflite(model: Path, img: np.ndarray) -> np.ndarray:
+    if model.suffix == ".npy":    # official AIDGE export: bytes from export_colibry_official.py --frame
+        return np.load(model)
+    if model.suffix == ".onnx":   # AIDGE export: run with ~/venvs/aidge/bin/python (onnxruntime)
+        import onnxruntime as ort
+        y = ort.InferenceSession(str(model)).run(None, {"input": img[None, None].astype(np.float32) / 255.0})[0]
+        scale, zp = onnx_output_quant(model)
+        return np.clip(np.round(y[0].transpose(1, 2, 0) / scale) + zp, 0, 255).astype(np.uint8)
     try:
         from tflite_runtime.interpreter import Interpreter  # type: ignore
     except ImportError:
@@ -130,6 +145,12 @@ def run_tflite(model: Path, img: np.ndarray) -> np.ndarray:
 
 
 def output_quant(model: Path):
+    if model.suffix == ".npy":    # official_export_qparams.json next to it
+        import json
+        q = json.loads((model.parent / "official_export_qparams.json").read_text())
+        return q["output_scale"], q["output_zero_point"]
+    if model.suffix == ".onnx":
+        return onnx_output_quant(model)
     try:
         from tflite_runtime.interpreter import Interpreter  # type: ignore
     except ImportError:
@@ -142,7 +163,9 @@ def output_quant(model: Path):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("log", type=Path)
-    ap.add_argument("tflite", type=Path)
+    ap.add_argument("tflite", type=Path, help=".tflite, an AIDGE QDQ .onnx (run with ~/venvs/aidge/bin/python), or the .npy "
+                    "reference bytes of the official AIDGE export for the saved frame "
+                    "(tools/aidge/export_colibry_official.py --frame calib_frame.png --frame-out ref.npy)")
     ap.add_argument("--save-frame", type=Path, default=Path("calib_frame.png"))
     args = ap.parse_args()
 
@@ -161,6 +184,8 @@ def main() -> int:
     try:
         from PIL import Image
         Image.fromarray(img, mode="L").resize((640, 480)).save(args.save_frame)
+        native = args.save_frame.with_name(args.save_frame.stem + "_160x120.png")
+        Image.fromarray(img, mode="L").save(native)      # exact NNPA input, for reference models
         print(f"Camera frame seen by NNPA -> {args.save_frame} "
               f"(min={img.min()} max={img.max()} mean={img.mean():.1f})")
     except Exception as exc:  # pragma: no cover

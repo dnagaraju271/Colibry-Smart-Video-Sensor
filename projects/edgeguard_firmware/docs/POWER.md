@@ -17,6 +17,15 @@ check only, never for current measurements).
 | 4 | Adaptive frame rate: 1 fps idle, 4 fps from the first detection (after the background gate) or live non-static track, back to 1 fps after 3 s with nothing; 4 fps until the background is learned | 49.7 k / 18.1 k | 17 |
 | 5 | BLE in bursts: advertise 2 s after each message, then `ADV_STOP`; heartbeat 30 s (Mac receiver: `--heartbeat 30`) | 49.8 k / 17.9 k | 17 |
 
+**lp=5 fast variant** (`make all board=EVBTINY lp=5 fast=1` → `bin/lp/edgeguard_lp5_fast.bin`,
+2026-12-16). lp=5 missed most walks. In the bench log the first frame after the
+1 → 4 fps switch came 1.0 s after the waking detection, because the camera
+finishes its current frame period first. The fast variant idles at 3 fps,
+runs 6 fps when active, and tracks in a relaxed mode while idle and for 3 s
+after a wake: score 0.40, side confirmed by 1 frame, travel 20 px, match
+distance 45 px. Estimated ≈389 µW (≈118 µA) against ≈207 µW for lp=5, with
+someone in view 5 % of the time. `idle_fps=2` → ≈303 µW (≈92 µA). Not measured yet.
+
 Present in every build, lp=0 included: deep sleep between frames (PLL off,
 NNPA data buffers shut down by the SDK), sleep during inference, VDD 0.8 V
 (the minimum in the product spec) at 40 MHz.
@@ -232,6 +241,51 @@ voltage instead of 3.3 V.
 the line. The right→left side-confirm issue from stage A is worse at 1 fps,
 so check counting with walk tests on lp=5 before using it in the field.
 
+## AIDGE v1 builds: idle current per frame and per inference (sheet, 2026-12-16)
+
+Model `edgeguard_aidge_v1` (`docs/AIDGE_PIPELINE.md`) at 0x20000 (flashed 2026-12-17;
+board timing: inference 32.3–33.9 ms, readout 69.1 ms, post 5.2–7.2 ms). **Not measured yet.** Its export
+estimate: **1,269,976 cycles, 68.7 µJ per inference** (nnpa-compiler, core 0.8 V,
+regulator not included). All builds use `model_params=model_params_aidge_v1.h`.
+
+| Build | File | Idle rate | What runs per frame |
+|---|---|---|---|
+| lp5 | `bin/lp/edgeguard_lp5_aidge_v1.bin` | 1 fps | readout + inference + post |
+| lp5_fast | `bin/lp/edgeguard_lp5_fast_aidge_v1.bin` | 3 fps | readout + inference + post |
+| lp5_fast_noinfer | `bin/lp/edgeguard_lp5_fast_aidge_v1_noinfer.bin` (`noinfer=1`) | 3 fps, fixed | readout only, no NNPA, no post (no counting; BLE heartbeats still sent) |
+
+Measure each the same way (method B above, or the LiPo on J6 with the PPK2 in
+series). Room empty, after the first 15 s, 120 s window (four heartbeats).
+Record V the same way for all three.
+
+| Build | V (V) | I_idle avg (µA) | P = V·I (µW) | Sleep floor I_floor (µA) | Inference block: ΔI (mA) × t (ms) | Notes |
+|---|---|---|---|---|---|---|
+| lp5 | | | | | | |
+| lp5_fast | | | | | | |
+| lp5_fast_noinfer | | | | | – | |
+
+**Formulas** (f = idle rate: 1 fps for lp5, 3 fps for the fast builds):
+- Energy per frame, battery side: `E_frame = (P − V·I_floor) / f`.
+  - lp5 and lp5_fast should give the same E_frame (same frame work, different rate).
+- Inference + post-processing per frame, battery side:
+  `E_inf_batt = (P_lp5_fast − P_lp5_fast_noinfer) / 3`.
+  - Cross-check from the PPK2 zoom: `E_inf_zoom = V · ΔI · t` over the 32 ms block (ΔI above I_floor).
+- Compare with the export: `E_inf_core = η · E_inf_batt − E_post`.
+  - η: buck efficiency at this load, from the TPS6286x datasheet curve at the measured V.
+  - `E_post ≈ 6 ms × 1.0 mA × 0.8 V ≈ 4.8 µJ` (assumed CPU current, table above).
+  - Ratio `E_inf_core / 68.7 µJ`. About 1 means the export's estimate holds.
+- Readout + sleep cost per second: `P_lp5_fast_noinfer`. The share of inference in
+  lp5_fast is `(P_lp5_fast − P_lp5_fast_noinfer) / P_lp5_fast`.
+- Battery life at idle: `t = C_mAh / I_idle_avg` (h). The LiPo capacity comes from its label.
+
+Expected (model above, not measured): E_inf_core ≈ 73.5 µJ; lp5_fast − noinfer
+≈ 3 × 73.5 / η ≈ 260 µW at η = 0.85.
+
+**Untested:** noinfer never starts the NNPA. If the input loader needs a run
+between frames, the board will stall, and the Mac receiver will show no
+heartbeats after the first 30 s. In that case report it, and measure with the
+PPK2 zoom cross-check instead.
+
 ## Battery life (estimate)
 
 Battery current = estimated board power / (battery voltage × regulator
@@ -264,7 +318,22 @@ Ranges are η 0.8 to 1.0.
 - **Which battery:** a CR927 is a demo-only option, even at lp=5. A LiPo on
   J6 runs lp=5 for months.
 
-## Later: VBAT in the BLE heartbeat (not implemented)
+## VBAT in the BLE heartbeat (implemented 2026-12-10, `EG_BLE_VBAT`)
+
+Done as planned below, with the second message type: 0x50 is sent just
+before each heartbeat/boot counts message, the result is read from that
+exchange, and 1 s later (`EG_BLE_VBAT_DELAY_MS`) an `0x54AD` message
+`seq vbat_mv adc why` goes out (UART: `EG_BLE V seq=.. vbat=..mV adc=..`).
+In lp=5 it restarts the 2 s burst, so each heartbeat advertises ~3 s instead
+of 2 s (≈ +1–2 µA average). A crossing during that second delays the VBAT
+message by another second so the crossing keeps its airtime. Receiver: VBAT
+card, plot, CSV (`mac_receiver/README.md`).
+
+Caveat: the nRF app samples right after enabling the divider (40 µs
+acquisition). Compare the first readings with a multimeter on EXT_VBAT and
+use `--vbat-scale` in the receiver if they differ.
+
+Original plan:
 
 The nRF can measure EXT_VBAT on **P0.28** through a VBAT/3.2 divider,
 enabled with **P0.27** (user manual). The vendor nRF app already implements
@@ -285,3 +354,32 @@ Plan:
   different id (e.g. 0x54AD) only on heartbeats. The Mac receiver then shows
   battery voltage and, with the PPK2 curve, remaining life.
 
+
+## VBAT reads 0 V on the board (2026-12-10) and the nRF fix (planned)
+
+lp=5 UART build on a CR927 (log `board_day_logs/cr927_20261210/uart_lp5_uart.log`):
+one boot, no hang, messages on time, but every reading is `adc=-2..-4` (0 V). The
+nRF answers 0x50 (otherwise the bytes would be exactly 0) but samples ~0 V on
+P0.28. Its app samples 40 µs after setting P0.27: the divider (or a filter cap
+on it) has not settled, or the board's nRF firmware drives P0.27 with the other
+polarity. Until it is fixed: `make all lp=5 vbat=0` → `bin/lp/edgeguard_lp5_novbat.bin`.
+
+Plan for the fix (nRF52832 over SWD through the ColibryProbe, user manual 4.3.2:
+Function selector switch on nRF/SWD; no J-Link needed):
+1. Toolchain: `sudo apt install gcc-arm-none-eabi` (not installed yet). OpenOCD and
+   `nrf52.cfg` are in `~/colibryNPU_SDK/riscv_runtime/tools/openocd`; the nRF app
+   Makefile (`components_drivers/NRF52832/APP_COMMON_MODULES/Makefile`) has `flash`
+   (app only) and `flash_full` (app + S132 SoftDevice).
+2. Power for programming: coin cell OUT of BT1, J1 IN, probe 3.3 V (never J1 with a
+   battery connected).
+3. Back up first: OpenOCD `dump_image nrf52_full.bin 0x0 0x80000` and UICR
+   (`0x10001000`). If APPROTECT is set the dump fails, and reprogramming means a full
+   erase. The app uses an MBR and `BOOTLOADERADDR`; check that everything needed
+   (MBR, SoftDevice, bootloader if any) can be restored before erasing anything.
+4. Change in a copy of `examples/40_video_numbers_ble/NRF52832_APP` (not in the SDK):
+   in the `APP_SPI_GET_VBAT_OPCODE` handler, after `GPIO_PINSET(VBAT_MEAS_EN_PIN)`
+   wait ~5 ms (`nrf_delay_ms(5)`) before `saadc_read_vbat()`, average 4 samples.
+   The SPIS stays acquired during the wait; the Colibry reads the result in the
+   next exchange (≥ 1 s later), so no Colibry change.
+5. `make flash` (app only, SoftDevice kept), probe switch back to Colibry, rebuild
+   lp=5 with vbat=1, compare the reading with a multimeter on EXT_VBAT.

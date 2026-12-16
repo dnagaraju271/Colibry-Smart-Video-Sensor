@@ -140,6 +140,19 @@
 #define EG_BLE_ENABLE              1
 #define EG_BLE_DEMO_ID             0x54AC /* same ID as vendor nRF app       */
 #define EG_BLE_HEARTBEAT_MS        10000  /* resend counts every 10 s            */
+/* Battery voltage (EXT_VBAT) in a second BLE message, after each heartbeat
+ * and at boot. The nRF app measures it on opcode 0x50 (P0.27 enables the
+ * VBAT/3.2 divider, SAADC 12 bit, gain 1/6, 0.6 V ref = 3.6 V full scale)
+ * and returns the 16-bit result in the next SPI exchange: the counts
+ * message itself. VBAT mV = adc * 3600 * 3.2 / 4096 = adc * 45 / 16.
+ * Payload: id(2)=EG_BLE_VBAT_ID seq(1) vbat_mv(2) adc(2) why(1).
+ * Sent EG_BLE_VBAT_DELAY_MS after the counts message so each one is
+ * advertised on its own for a while (the nRF holds one payload).         */
+#ifndef EG_BLE_VBAT                       /* make ... vbat=0 turns it off */
+#define EG_BLE_VBAT                1
+#endif
+#define EG_BLE_VBAT_ID             0x54AD
+#define EG_BLE_VBAT_DELAY_MS       1000
 #define EG_OFMAP_DUMP_BYTES        19200  /* 30*40*16, covers all layouts    */
 
 /* ---- Low-power mode (stage C) ------------------------------------------
@@ -173,8 +186,42 @@
                                              makes by toggling a pin on each 32768 Hz tick: 16384 Hz.
                                              The SDK assumes 32768 (its RTC times are 2x long).
                                              Board 2026-12-07: 166.4k counts per 10.15 s.        */
+/* lp=5 fast variant (make ... lp=5 fast=1 -> bin/lp/edgeguard_lp5_fast.bin).
+ * Board 2026-12-10 (uart_lp5_uart.log): the camera finishes the 1 s idle
+ * frame period before a new rate applies, so the first frame after the
+ * waking detection came 1.0 s later; a walker crossing in 1-2 s was
+ * mostly gone (lp=5 counted 1+2 of many walks). The fast variant:
+ *   - idles at EG_LP_IDLE_FPS 3 (wake chance every 333 ms, and the blind
+ *     gap after the wake is 333 ms instead of 1 s);
+ *   - runs EG_LP_ACTIVE_FPS 6 after a detection;
+ *   - "relaxed" tracking while idle and for EG_LP_FAST_WINDOW_MS after the
+ *     wake: score threshold EG_LP_FAST_SCORE, side confirmed by 1 frame
+ *     (a track born in the waking frame gets its side at once), min travel
+ *     EG_LP_FAST_TRAVEL_PX, match distance EG_LP_FAST_MATCH_DIST_PX (the
+ *     walker moves ~30-50 px across the wake gap). After the window, while
+ *     still active (someone lingering), the normal values above apply.
+ * make ... fast=1 idle_fps=2 overrides the idle rate.                    */
+#ifndef EG_NO_INFER                       /* make ... noinfer=1: power measurement only */
+#define EG_NO_INFER                0
+#endif
+#ifndef EG_LP_FAST
+#define EG_LP_FAST                 0
+#endif
+#if EG_LP_FAST
+#ifndef EG_LP_IDLE_FPS
+#define EG_LP_IDLE_FPS             3
+#endif
+#define EG_LP_ACTIVE_FPS           6      /* awake 107 ms of 167 ms; fps_bench: 2..8 fps clean */
+#define EG_LP_FAST_WINDOW_MS       3000
+#define EG_LP_FAST_SCORE           0.40f  /* walker boxes score 50-60 % (bench log): 0.50 drops many */
+#define EG_LP_FAST_TRAVEL_PX       20
+#define EG_LP_FAST_MATCH_DIST_PX   45
+#else
+#ifndef EG_LP_IDLE_FPS
 #define EG_LP_IDLE_FPS             1
+#endif
 #define EG_LP_ACTIVE_FPS           4      /* fps_bench: 2..8 fps clean; 1 fps tested 2026-12-07 */
+#endif
 #define EG_LP_IDLE_AFTER_MS        3000
 #define EG_LP_BLE_BURST_MS         2000   /* ~7 adverts at 300 ms per message */
 #define EG_LP_BLE_HEARTBEAT_MS     30000  /* receiver: --heartbeat 30 */

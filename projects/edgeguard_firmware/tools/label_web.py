@@ -10,6 +10,11 @@ drafts; this page lets you fix them.
 Order: frames with no boxes or with a "note" (mined frames the board's tracker
 missed) come first, then the rest; each group by file name.
 
+Key X toggles "exclude": true (saved at once; X again removes it): the frame
+is left out of training (tools/export_board_cam.py), e.g. only a sliver of a
+person (hand/arm/leg) is visible. Labelling rule: head or clear torso visible
+-> box the visible part.
+
 Saving replaces "boxes" and sets "labelled": true. The board's original boxes
 are kept once in "board_boxes" so nothing is lost. Boxes you draw carry
 "manual": true and score 100. Every other key is left as it was.
@@ -36,6 +41,13 @@ def load(path):
         return json.load(f)
 
 
+def write_json(js, m):
+    """Atomic: a reader never sees a half-written file."""
+    tmp = js.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(m))
+    os.replace(tmp, js)
+
+
 def frame_list(d):
     items = []
     for js in sorted(d.glob("*.json")):
@@ -45,6 +57,7 @@ def frame_list(d):
         first = (not m.get("boxes")) or ("note" in m)
         items.append({"name": js.stem, "first": first,
                       "labelled": bool(m.get("labelled")),
+                      "exclude": bool(m.get("exclude")),
                       "nboxes": len(m.get("boxes", []))})
     items.sort(key=lambda it: (not it["first"], it["name"]))
     return items
@@ -74,6 +87,8 @@ canvas{image-rendering:pixelated;cursor:crosshair;border:1px solid #444}
 kbd{background:#333;border:1px solid #555;border-radius:3px;padding:0 4px}
 .note{color:#fc6}.ok{color:#6c6}.warn{color:#f66}
 #bar{height:6px;background:#333;margin:6px 0}#barf{height:6px;background:#6c6;width:0}
+#excl{display:none;background:#a00;color:#fff;font-weight:700;padding:6px 10px;border-radius:4px;margin:6px 0}
+canvas.excluded{border:4px solid #f33}
 table{border-collapse:collapse}td{padding:1px 8px 1px 0;vertical-align:top}
 </style></head><body>
 <div id="wrap">
@@ -83,6 +98,7 @@ table{border-collapse:collapse}td{padding:1px 8px 1px 0;vertical-align:top}
 <div id="bar"><div id="barf"></div></div>
 <div id="name" style="font-family:monospace;font-size:12px"></div>
 <p id="state"></p>
+<div id="excl">EXCLUDED from training (X to undo)</div>
 <p id="note" class="note"></p>
 <p id="msg"></p>
 <table>
@@ -94,7 +110,10 @@ table{border-collapse:collapse}td{padding:1px 8px 1px 0;vertical-align:top}
 <tr><td><kbd>Enter</kbd>/<kbd>Space</kbd></td><td>save and go to the next frame</td></tr>
 <tr><td><kbd>&rarr;</kbd>/<kbd>&larr;</kbd></td><td>next / previous (unsaved edits are saved first)</td></tr>
 <tr><td><kbd>U</kbd></td><td>jump to the next frame not yet labelled</td></tr>
+<tr><td><kbd>X</kbd></td><td>exclude this frame from training / undo (saved at once)</td></tr>
 </table>
+<p style="color:#888">Rule: head or clear torso visible &rarr; box the visible part.
+Only a sliver (hand, arm, leg) &rarr; <kbd>X</kbd> exclude (not empty).</p>
 <p style="color:#888">Green = board box, cyan = drawn by you. Saved frames show
 "labelled". The board's original boxes stay in the .json as board_boxes.</p>
 </div></div>
@@ -116,8 +135,21 @@ async function show(i){
   const done=list.filter(x=>x.labelled).length;
   $("barf").style.width=(100*done/list.length)+"%";
   $("state").innerHTML=(meta.labelled?'<span class="ok">labelled</span>':'<span class="warn">not labelled</span>')
-    +" &middot; "+done+" of "+list.length+" labelled"+(it.first?" &middot; priority group":"");
+    +" &middot; "+done+" of "+list.length+" labelled"+'<span id="exn"></span>'+(it.first?" &middot; priority group":"");
   $("msg").textContent="";
+  showExcl();
+}
+function showExcl(){const x=!!(meta&&meta.exclude);
+  $("excl").style.display=x?"block":"none"; cv.classList.toggle("excluded",x);
+  const ne=list.filter(i=>i.exclude).length; $("exn").textContent=ne?(" \u00b7 "+ne+" excluded"):"";}
+async function toggleExclude(){
+  if(dirty()&&!await save())return;
+  const want=!meta.exclude;
+  const r=await fetch("exclude/"+list[k].name,{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({exclude:want})});
+  if(!r.ok){$("msg").innerHTML='<span class="warn">exclude failed: '+await r.text()+'</span>';return;}
+  meta.exclude=want; list[k].exclude=want; orig=JSON.stringify(boxes);
+  $("msg").textContent=want?"excluded (saved)":"exclude removed (saved)"; showExcl();
 }
 function draw(){
   ctx.imageSmoothingEnabled=false; ctx.drawImage(img,0,0,W*S,H*S);
@@ -155,6 +187,7 @@ document.onkeydown=async e=>{
   else if(e.key==="Delete"||e.key==="Backspace"){e.preventDefault();if(sel>=0){boxes.splice(sel,1);sel=-1;draw();}}
   else if(e.key==="c"||e.key==="C"){boxes=[];sel=-1;draw();}
   else if(e.key==="z"||e.key==="Z"){boxes=JSON.parse(orig);sel=-1;draw();}
+  else if(e.key==="x"||e.key==="X"){e.preventDefault();toggleExclude();}
   else if(e.key==="u"||e.key==="U"){let j=list.findIndex((x,i)=>i>k&&!x.labelled);
     if(j<0)j=list.findIndex(x=>!x.labelled); if(j<0){$("msg").textContent="all frames labelled";return;} go(j,false);}
 };
@@ -199,6 +232,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(404, "not found", "text/plain")
 
     def do_POST(self):
+        if self.path.startswith("/exclude/"):
+            return self.exclude()
         n = self.frame("/save/") if self.path.startswith("/save/") else None
         if not n:
             return self.send(404, "not found", "text/plain")
@@ -215,10 +250,28 @@ class Handler(BaseHTTPRequestHandler):
             m["board_boxes"] = m.get("boxes", [])
         m["boxes"] = boxes
         m["labelled"] = True
-        tmp = js.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(m))
-        os.replace(tmp, js)
+        write_json(js, m)
         self.send(200, json.dumps({"ok": True, "n": len(boxes)}))
+
+    def exclude(self):
+        """{"exclude": true|false}: set or remove "exclude"; nothing else changes."""
+        n = self.frame("/exclude/")
+        if not n:
+            return self.send(404, "not found", "text/plain")
+        try:
+            want = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["exclude"]
+            if not isinstance(want, bool):
+                raise ValueError("exclude must be true or false")
+        except (KeyError, ValueError, TypeError) as e:
+            return self.send(400, f"bad request: {e}", "text/plain")
+        js = self.dir / (n + ".json")
+        m = load(js)
+        if want:
+            m["exclude"] = True
+        else:
+            m.pop("exclude", None)
+        write_json(js, m)
+        self.send(200, json.dumps({"ok": True, "exclude": want}))
 
 
 def main():
@@ -231,7 +284,8 @@ def main():
     Handler.cls = args.cls
     items = frame_list(Handler.dir)
     print(f"{Handler.dir}: {len(items)} frames, {sum(i['first'] for i in items)} without boxes "
-          f"or with a note (shown first), {sum(i['labelled'] for i in items)} labelled")
+          f"or with a note (shown first), {sum(i['labelled'] for i in items)} labelled, "
+          f"{sum(i['exclude'] for i in items)} excluded")
     print(f"open http://<host>:{args.port}/")
     ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()
 

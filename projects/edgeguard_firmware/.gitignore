@@ -2,6 +2,12 @@
 !models/edgeguard_v2.keras
 !models/edgeguard_v2_uint8.tflite
 !models/edgeguard_v2_uint8.tflite.nnpa
+# edgeguard_aidge_v1 (docs/AIDGE_PIPELINE.md): on the board since 2026-12-17
+!models/edgeguard_aidge_v1.keras
+!models/edgeguard_aidge_v1_float.onnx
+!models/edgeguard_aidge_v1_uint8_qdq.onnx
+!models/edgeguard_aidge_v1_uint8_qdq.onnx.nnpa
+!models/edgeguard_aidge_v1_official_int8.nnpa
 
 # Build outputs and board-session logs stay local
 build/
