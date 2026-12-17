@@ -41,6 +41,21 @@ APP_SRCS = ./main.c ./edgeguard_postproc.c ./eg_bg.c
 CFLAGS = -O2 -I$(CURDIR)
 CFLAGS += -DBLE_DEMO_VERSION
 CFLAGS += -DEG_LOW_POWER=$(lp) -DEG_LP_UART=$(lp_uart) -DEG_BLE_VBAT=$(vbat) -DEG_LP_FAST=$(fast)
+# active_fps=N (lp>=4): frame rate after a detection (default 6 with fast=1, else 4).
+# Per frame the chip needs ~69 ms readout + 34 ms inference + 6 ms post = ~109 ms
+# in sequence, so above ~9 fps frames are dropped (docs/POWER.md "Frame-rate limit").
+ifneq ($(active_fps),)
+CFLAGS += -DEG_LP_ACTIVE_FPS=$(active_fps)
+endif
+# input_rescale=1: copy the model's required input scaling into INPUT_DATA_RESCALE
+# (needed by the official aidge_export_colibry int8 .nnpa: 7-bit input ~128 + p/2)
+ifeq ($(input_rescale),1)
+CFLAGS += -DEG_APPLY_INPUT_RESCALE=1
+endif
+# tracker=tuned: tracker values from tools/tune_tracker.py (tracker_tuned.h; opt-in)
+ifeq ($(tracker),tuned)
+CFLAGS += -include $(CURDIR)/tracker_tuned.h
+endif
 # noinfer=1: no NNPA inference (power measurement build, docs/POWER.md)
 ifeq ($(noinfer),1)
 CFLAGS += -DEG_NO_INFER=1
@@ -81,6 +96,10 @@ endif
 custom:
 
 .PHONY: test
+# Host replay of logged boxes through the tracker (tools/tune_tracker.py)
+test/replay_tracker: edgeguard_postproc.c test/replay_tracker.c
+	cc -O2 -Wall -Wextra -Werror -I. edgeguard_postproc.c test/replay_tracker.c -lm -o test/replay_tracker
+
 test:
 	cc -O2 -Wall -Wextra -Werror -I. edgeguard_postproc.c test/test_postproc.c -lm -o test/test_postproc
 	./test/test_postproc

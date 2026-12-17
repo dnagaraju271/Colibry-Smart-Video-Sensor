@@ -55,6 +55,10 @@ static void setup(eg_state_t *st, uint8_t layout) {
   cfg.out_scale = SCALE;
   cfg.out_zero_point = ZP;
   cfg.layout = layout;
+  /* eg_init/eg_reset don't clear no_new_tracks (set per frame by the background
+   * gate in main.c). The firmware's state is static (zeroed); a stack state here
+   * held garbage there and blocked every new track (3 checks failed). */
+  memset(st, 0, sizeof(*st));
   eg_init(st, &cfg);
 }
 

@@ -45,20 +45,26 @@
                                              clock on (~1 uA). 0 = no RTC, no backstop (old). */
 
 /* ---- Detection / tracking (see eg_config_t) ---------------------------- */
+#ifndef EG_SCORE_THRESHOLD               /* tracker=tuned: tracker_tuned.h */
 #define EG_SCORE_THRESHOLD         0.50f   /* best on held-out own scenes with EG_CONTAIN_PCT 70 */
+#endif
 #define EG_NMS_IOU_PCT             50
 #define EG_CONTAIN_PCT             40     /* suppress nested duplicate boxes. Was 70 (0a2c687), 55 (ea81699).
                                            40: merges the shelf's two boxes (overlap 49-55 % of the
                                            smaller) and scores like 55 on the 111 own scene frames */
 #define EG_MIN_BOX_H_PX            12
 #define EG_MATCH_IOU_PCT           20
+#ifndef EG_MATCH_MAX_DIST_PX               /* tracker=tuned: tracker_tuned.h */
 #define EG_MATCH_MAX_DIST_PX       30
+#endif
 #define EG_MIN_HITS                2
 #define EG_MAX_MISSED_MS           1500   /* drop a track after 1.5 s unseen (was 3 frames @2 fps)   */
 #define EG_SIZE_GATE_X10           20     /* refuse a track match if box HEIGHT changes > 2x; 0 = off.
                                              04707c9 also gated width: that split real walkers */
+#ifndef EG_MIN_TRAVEL_PX               /* tracker=tuned: tracker_tuned.h */
 #define EG_MIN_TRAVEL_PX           30     /* a crossing needs the centre 30 px from the track's birth
                                              point: box flicker on the line never counts (new)  */
+#endif
 
 /* ---- Static-object filter (laptop, chair, poster ...) ------------------ */
 #define EG_STATIC_MS               5000   /* still for 5 s -> static (was 10 frames @2 fps); 0 = off */
@@ -123,14 +129,18 @@
 /* ---- Virtual counting line --------------------------------------------- */
 #define EG_LINE_ORIENT             EG_LINE_VERTICAL   /* people walk left<->right */
 #define EG_LINE_POS_PX             80                 /* middle of 160 px width  */
+#ifndef EG_LINE_HYSTERESIS_PX               /* tracker=tuned: tracker_tuned.h */
 #define EG_LINE_HYSTERESIS_PX      8      /* dead band +/-8 px. History: 6 (ea81699), 15 (04707c9).
                                              Open-room walk 212845: 15 + 2 frames/side counted
                                              6/10 passes, 8 + 1 frame/side 10/10; 10 loses a walk */
+#endif
+#ifndef EG_SIDE_CONFIRM_MS               /* tracker=tuned: tracker_tuned.h */
 #define EG_SIDE_CONFIRM_MS         500    /* time on a side before/after a crossing: 1 frame @2 fps,
                                              2 @4 fps (04707c9 used 2 frames @2 fps = 1 s: lost walks).
                                              Durations above are turned into frames at the current
                                              frame rate (main.c apply_fps), so the tracker behaves
                                              the same in seconds at any fps                          */
+#endif
 #define EG_COUNT_INVERT            1      /* 1: moving to the image LEFT counts as "in". The camera
                                              faces the room, so a person walking left -> right
                                              (their own view) moves right -> left in the image */
@@ -201,6 +211,9 @@
  *     walker moves ~30-50 px across the wake gap). After the window, while
  *     still active (someone lingering), the normal values above apply.
  * make ... fast=1 idle_fps=2 overrides the idle rate.                    */
+#ifndef EG_APPLY_INPUT_RESCALE            /* make ... input_rescale=1: official int8 export (main.c) */
+#define EG_APPLY_INPUT_RESCALE     0
+#endif
 #ifndef EG_NO_INFER                       /* make ... noinfer=1: power measurement only */
 #define EG_NO_INFER                0
 #endif
@@ -211,7 +224,9 @@
 #ifndef EG_LP_IDLE_FPS
 #define EG_LP_IDLE_FPS             3
 #endif
+#ifndef EG_LP_ACTIVE_FPS                  /* make ... active_fps=N (bin/lp/edgeguard_lp5_f10/f15) */
 #define EG_LP_ACTIVE_FPS           6      /* awake 107 ms of 167 ms; fps_bench: 2..8 fps clean */
+#endif
 #define EG_LP_FAST_WINDOW_MS       3000
 #define EG_LP_FAST_SCORE           0.40f  /* walker boxes score 50-60 % (bench log): 0.50 drops many */
 #define EG_LP_FAST_TRAVEL_PX       20
@@ -220,7 +235,9 @@
 #ifndef EG_LP_IDLE_FPS
 #define EG_LP_IDLE_FPS             1
 #endif
+#ifndef EG_LP_ACTIVE_FPS
 #define EG_LP_ACTIVE_FPS           4      /* fps_bench: 2..8 fps clean; 1 fps tested 2026-12-07 */
+#endif
 #endif
 #define EG_LP_IDLE_AFTER_MS        3000
 #define EG_LP_BLE_BURST_MS         2000   /* ~7 adverts at 300 ms per message */

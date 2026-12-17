@@ -268,3 +268,28 @@ Files:
 - `models/edgeguard_aidge_v1_eval.json`, `_train_report.json`, `_train_history.csv`, `_nnpa_compiler.txt`
 - `model_params_aidge_v1.h`: the layout HWC_PAD8 is assumed from v2, to be confirmed with calibrate_ofmap_layout.py
 - `models/edgeguard_aidge_v1_official_int8.nnpa`, `.qparams.json`, `_official_export_log.txt`, `model_params_aidge_v1_official.h`: official aidge_export_colibry int8 export (not flashed)
+
+## edgeguard_aidge_v2 (2026-12-17, not yet on the board)
+- **Training:** aidge_v1 fine-tuned for 16 epochs (`training/train_edgeguard_v2.py`, lr 3e-4) with
+  extra augmentation: dark/evening images, gamma, blur, sensor noise, ±8/6 px shift, 0.9–1.1 scale,
+  horizontal flip. Same architecture, loss and board_cam_v1 split.
+- **Best epoch:** 8, kept by board-val F1@0.5.
+- **Pipeline:** `tools/aidge/run_v2_pipeline.sh` (train → ONNX → AIDGE PTQ → nnpa-compiler → official
+  export → eval). `tools/aidge/after_v2_pipeline.sh` then builds the firmware.
+
+Board val (bc_* images), F1@0.5, with false boxes per image:
+
+| model | float | custom uint8 QDQ | official int8 |
+|---|---|---|---|
+| aidge_v1 | 0.675 (0.46) | 0.672 (0.47) | 0.645 (0.51) |
+| aidge_v2 | 0.724 (0.33) | **0.726 (0.35)** | **0.736 (0.32)** |
+
+All-val (COCO + board) is about the same: uint8 0.429 vs 0.422. Compiler: 18112 bytes, 1132 words,
+1.27 M cycles, ≈ 68.7 µJ per inference (same as v1).
+
+**Files:**
+- `models/edgeguard_aidge_v2_uint8_qdq.onnx.nnpa` (685079be), `models/edgeguard_aidge_v2_official_int8.nnpa` (bcc426cf).
+- `model_params_aidge_v2{,_official}.h`.
+- `bin/lp/edgeguard_{lp5_fast,lp5_fast_uart,calib}_aidge_v2*.bin`.
+
+The official build needs `input_rescale=1`; its output layout is unverified until the calibration check.

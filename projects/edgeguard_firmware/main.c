@@ -579,6 +579,18 @@ static void __attribute__((unused)) postprocess_and_report(void) {
 #endif
 #if EG_LP_TIMING
   lps_post += RTC_NOW() - lpt_inf1;  /* post-processing compute, before the prints */
+  /* EG_LAT <frame> land_to_count=<ms> wake_to_count=<ms> inf=<ms> in=<n> out=<n>:
+   * on each counted crossing, the time from the frame landing in NNPA memory
+   * ("captured") and from the wake on its exposure pin to the count update.
+   * The tracker's own confirmation (side_confirm frames) comes on top. */
+  if (crossed) {
+    uint32_t now = RTC_NOW();
+    printf("EG_LAT %u land_to_count=%u ms wake_to_count=%u ms inf=%u ms in=%u out=%u\n",
+           (unsigned)eg.frame_index, (unsigned)((uint64_t)(now - lpt_land) * 1000u / EG_LF_HZ),
+           (unsigned)((uint64_t)(now - lpt_wake) * 1000u / EG_LF_HZ),
+           (unsigned)((uint64_t)(lpt_inf1 - lpt_inf0) * 1000u / EG_LF_HZ),
+           (unsigned)eg.count_in, (unsigned)eg.count_out);
+  }
 #endif
 
   /* USER LED: on for one frame after each counted crossing (step 4 check) */
@@ -663,6 +675,26 @@ int main() {
     exit(1);
   colibryBoard.nnpa_allocate_buffers();
   print_nnpa_info();
+#if EG_APPLY_INPUT_RESCALE
+  /* Official aidge_export_colibry int8 models (make ... input_rescale=1): the
+   * model needs the camera byte p mapped to ~128 + p/2 (compiler log:
+   * scaling_din 2040, offset_din 257; (p + offset) * scaling / 4096). The
+   * bitstream only reports it (RD_INPUT_SCALING / RD_INPUT_OFFSET); the
+   * INPUT_DATA_RESCALE register applies it, and nothing else sets it. For our
+   * QDQ uint8 models the required value is the identity 4096 / 0. */
+  {
+    uint32_t want_s = NNPA_reg->rd_input_scaling.fields.rd_input_scaling;
+    uint32_t want_o = NNPA_reg->rd_input_offset.fields.rd_input_offset;
+    uint32_t was_s = NNPA_reg->input_data_rescale.fields.input_scaling_fxp;
+    uint32_t was_o = NNPA_reg->input_data_rescale.fields.input_offset_int;
+    NNPA_reg->input_data_rescale.fields.input_scaling_fxp = want_s;
+    NNPA_reg->input_data_rescale.fields.input_offset_int = want_o;
+    printf("EG_INPUT_RESCALE required=%u/%u was=%u/%u now=%u/%u\n", (unsigned)want_s, (unsigned)want_o,
+           (unsigned)was_s, (unsigned)was_o,
+           (unsigned)NNPA_reg->input_data_rescale.fields.input_scaling_fxp,
+           (unsigned)NNPA_reg->input_data_rescale.fields.input_offset_int);
+  }
+#endif
 
   // Post-processing setup
   eg_default_config(&cfg);

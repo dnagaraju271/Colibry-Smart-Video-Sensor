@@ -167,6 +167,10 @@ def main() -> int:
                     "reference bytes of the official AIDGE export for the saved frame "
                     "(tools/aidge/export_colibry_official.py --frame calib_frame.png --frame-out ref.npy)")
     ap.add_argument("--save-frame", type=Path, default=Path("calib_frame.png"))
+    ap.add_argument("--input-rescale", default=None, metavar="S/O",
+                    help="official int8 builds (input_rescale=1): the board's EG_INPUT_RESCALE value, e.g. "
+                         "2040/257. If the dumped frame holds rescaled bytes (q = (p+O)*S/4096, all >= ~120) "
+                         "they are turned back into camera pixels p before the reference run.")
     args = ap.parse_args()
 
     text = args.log.read_bytes().decode("latin-1")   # 1 char per byte, for repair
@@ -181,6 +185,14 @@ def main() -> int:
     inp = bytes(inp)
 
     img = descramble_nnpa_image(inp, 120, 160)
+    if args.input_rescale:
+        sc, off = (int(v) for v in args.input_rescale.split("/"))
+        lo = (0 + off) * sc / 4096
+        if img.min() >= lo - 4:
+            print(f"input looks rescaled (min {img.min()} >= {lo:.0f}): converting back to camera pixels")
+            img = np.clip(np.round(img.astype(np.float32) * 4096 / sc - off), 0, 255).astype(np.uint8)
+        else:
+            print(f"input min {img.min()} < {lo:.0f}: the dump holds raw camera pixels (rescale applied later)")
     try:
         from PIL import Image
         Image.fromarray(img, mode="L").resize((640, 480)).save(args.save_frame)
@@ -193,6 +205,13 @@ def main() -> int:
     if img.max() < 20:
         print("WARNING: frame is almost black. Fix the camera first (lighting, exposure, FPS).")
 
+    if args.tflite.suffix == ".npy" and not args.tflite.exists():
+        native = args.save_frame.with_name(args.save_frame.stem + "_160x120.png")
+        print(f"{args.tflite} does not exist yet. Make it from the saved frame, then run this again:\n"
+              f"  ~/venvs/aidge/aidge_export_colibry/.venv/bin/python tools/aidge/export_colibry_official.py "
+              f"models/edgeguard_aidge_v1_float.onnx --calib ~/edgeguard_data/board_cam_v1/images/train --n 64 "
+              f"--out /tmp/official_ref/official_export --frame {native} --frame-out {args.tflite} --frame-only")
+        return 0
     ref = run_tflite(args.tflite, img).astype(np.int16)
     if ref.shape != (GRID_H, GRID_W, CH):
         print(f"ERROR: TFLite output shape {ref.shape}, expected {(GRID_H, GRID_W, CH)}")

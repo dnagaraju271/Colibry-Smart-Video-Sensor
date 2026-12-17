@@ -286,6 +286,48 @@ between frames, the board will stall, and the Mac receiver will show no
 heartbeats after the first 30 s. In that case report it, and measure with the
 PPK2 zoom cross-check instead.
 
+## Frame-rate limit and the f8/f10/f15 builds (2026-12-17, estimate, not measured)
+
+Builds (lp=5, fast=1, idle 3 fps, AIDGE v1 params, `make ... active_fps=N`):
+`bin/lp/edgeguard_lp5_f8.bin` (e7d1d812…), `edgeguard_lp5_f10.bin` (7062a249…),
+`edgeguard_lp5_f15.bin` (72d6b781…). Default builds unchanged.
+
+**Per-frame pipeline (board, 2026-12-17):**
+- wake on the exposure pin → frame in NNPA memory: 69.1 ms. This is the same at 3 and 6 fps, so it is set by the sensor (exposure + readout).
+- inference 32.3–33.9 ms, then post-processing 5.2–7.2 ms.
+
+The NNPA input buffer is the CAMIF/input-loader destination, and CAMIF/ISP
+clocks are off during inference. So a frame's readout must not overlap the
+previous frame's inference (34 ms after it lands). With frame period T and pure
+data readout R (unknown; part of the 69.1 ms is exposure):
+- the next readout starts T − R after the last landing, so it needs T − R ≥ 34 ms;
+- and the sensor needs T ≥ exposure + readout.
+
+| Active rate | T | Possible? |
+|---|---|---|
+| 8 fps | 125 ms | **Yes**: fps_bench ran 8 fps clean (0 skipped, 0 late), lp0 2026-12-04 |
+| 10 fps | 100 ms | **Only if R ≤ 66 ms**: unmeasured. Bench check: `make ... active_fps=10 lp_uart=1` (`edgeguard_lp5_f10_uart.bin`); `EG_FRAME` lines report `skipped`/`late`/`cam_missed`, and `EG_LP` reports the real fps. If frames are cut, the camera runs at 10 fps but only every 2nd frame is used (≈5 fps, worse than f8). |
+| 15 fps | 66.7 ms | **No**: the measured exposure + readout (69.1 ms) is already longer than the frame period, and readout + inference (≥ 34 ms) can't overlap. It would need the readout in parallel with inference (double-buffered input), which this NNPA/input-loader setup doesn't do, plus a shorter exposure. |
+
+**Average power** (core model above: per processed frame 69.1 ms × 0.4 mA +
+33 ms × 2.1 mA + 6 ms × 1.0 mA = 103 µC = 82 µJ at 0.8 V; sleep 50 µA at 0.8 V
+for the rest; camera 15 + 14.4·fps µW; nRF 48 µW at lp5). Regulator losses are
+not included; divide by η ≈ 0.85 for the battery side.
+
+| Mode | Processed fps | Core | Camera | nRF | Total | Battery side (η 0.85) |
+|---|---|---|---|---|---|---|
+| idle (all builds) | 3 | 274 µW | 58 µW | 48 µW | **380 µW** | 450 µW |
+| active f6 (lp5_fast) | 6 | 508 µW | 101 µW | 48 µW | **657 µW** | 770 µW |
+| active f8 | 8 | 664 µW | 130 µW | 48 µW | **842 µW** | 990 µW |
+| active f10 (if R ≤ 66 ms) | 10 | 824 µW | 159 µW | 48 µW | **1031 µW** | 1.21 mW |
+| active f15 (saturated) | ≤ 9 (cut frames) | ≤ 760 µW | 231 µW | 48 µW | **≈ 1040 µW** | 1.22 mW |
+| f10 / f15, someone in view 5 % of the time | | | | | **≈ 415 µW** | 490 µW |
+
+All are under the 2 mW target, even when active all the time. f15 costs the same
+as f10 but processes no more frames: camera power is wasted on frames that are
+dropped. **Recommendation:** f8 for the walk test (proven rate). Try f10 only
+after the bench check shows `skipped=0 late=0`. Don't use f15.
+
 ## Battery life (estimate)
 
 Battery current = estimated board power / (battery voltage × regulator
