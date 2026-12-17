@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EdgeGuard counter</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1b1f24; --mute:#6b7280; --line:#e3e6ea;
+          --in:#1f7a4d; --out:#b4441f; --ok:#1f7a4d; --warn:#b07d00; --bad:#b4441f;
+            --series:#257de0; --grid:#eceef1; --ref:#8a9099; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171b; --card:#1d2126; --ink:#e8eaed; --mute:#9aa1aa; --line:#2c3138;
+            --in:#5cc98f; --out:#f08a63; --ok:#5cc98f; --warn:#e0b341; --bad:#f08a63;
+            --series:#338ced; --grid:#262a30; --ref:#7d848d; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         background:var(--bg); color:var(--ink); }
+  main { max-width:760px; margin:0 auto; padding:24px 16px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
+  h1 { font-size:20px; margin:0; font-weight:600; }
+  .pill { padding:4px 10px; border-radius:999px; font-size:13px; font-weight:600; border:1px solid currentColor; }
+  .ok { color:var(--ok); } .waiting { color:var(--warn); } .stale { color:var(--bad); }
+  .big { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .label { color:var(--mute); font-size:13px; text-transform:uppercase; letter-spacing:.04em; }
+  .num { font-size:72px; font-weight:700; line-height:1.05; font-variant-numeric:tabular-nums; }
+  #in { color:var(--in); } #out { color:var(--out); }
+  .flash { animation:flash 1.2s ease-out; }
+  @keyframes flash { from { background:color-mix(in srgb, currentColor 18%, var(--card)); } to { background:var(--card); } }
+  .small { display:grid; grid-template-columns:repeat(4, 1fr); gap:12px; margin-top:12px; }
+  .small .num { font-size:28px; }
+  .meta { margin-top:12px; color:var(--mute); font-size:13px; font-variant-numeric:tabular-nums; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:14px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--mute); font-weight:500; font-size:12px; text-transform:uppercase; }
+  h2 { font-size:15px; margin:20px 0 8px; font-weight:600; }
+  .chart { position:relative; margin-top:12px; }
+  .chart svg { width:100%; height:260px; display:block; overflow:visible; }
+  .chart text { fill:var(--mute); font-size:11px; font-variant-numeric:tabular-nums; }
+  .chart .grid { stroke:var(--grid); stroke-width:1; }
+  .chart .line { fill:none; stroke:var(--series); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+  .chart .ref { stroke:var(--ref); stroke-width:1; stroke-dasharray:4 4; }
+  .chart .xhair { stroke:var(--mute); stroke-width:1; }
+  .chart .dot { fill:var(--series); stroke:var(--card); stroke-width:2; }
+  .tip { position:absolute; pointer-events:none; background:var(--card); border:1px solid var(--line);
+         border-radius:8px; padding:6px 8px; font-size:12px; white-space:nowrap; display:none;
+         box-shadow:0 2px 8px rgba(0,0,0,.12); font-variant-numeric:tabular-nums; }
+  details { margin-top:8px; font-size:13px; } summary { cursor:pointer; color:var(--mute); }
+  @media (max-width:520px) { .small { grid-template-columns:1fr 1fr; } .num { font-size:56px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>EdgeGuard people counter</h1>
+    <span id="link" class="pill waiting">waiting for board</span>
+  </header>
+
+  <div class="big">
+    <div class="card"><div class="label">In</div><div id="in" class="num">–</div></div>
+    <div class="card"><div class="label">Out</div><div id="out" class="num">–</div></div>
+  </div>
+  <div class="small">
+    <div class="card"><div class="label">Total</div><div id="total" class="num">–</div></div>
+    <div class="card"><div class="label">In − out</div><div id="inside" class="num">–</div></div>
+    <div class="card"><div class="label">Visible</div><div id="visible" class="num">–</div></div>
+    <div class="card"><div class="label">Last msg</div><div id="age" class="num">–</div></div>
+  </div>
+  <div class="meta" id="meta"></div>
+
+  <h2>Battery</h2>
+  <div class="small">
+    <div class="card"><div class="label">VBAT</div><div id="vbat" class="num">–</div></div>
+    <div class="card"><div class="label">Trend</div><div id="slope" class="num">–</div></div>
+    <div class="card"><div class="label">Est. left</div><div id="left" class="num">–</div></div>
+    <div class="card"><div class="label">Restarts</div><div id="nrst" class="num">–</div></div>
+  </div>
+  <div class="card chart">
+    <div class="label">Battery voltage (mV) · dashed: cutoff</div>
+    <svg id="vplot" role="img" aria-label="Battery voltage over time"></svg>
+    <div id="tip" class="tip"></div>
+    <details><summary>Table view (last 20 points)</summary>
+      <table><thead><tr><th>Time</th><th>VBAT (mV)</th></tr></thead><tbody id="vtable"></tbody></table>
+    </details>
+  </div>
+  <div class="meta" id="vmeta"></div>
+
+  <h2>Changes</h2>
+  <table>
+    <thead><tr><th>Time</th><th>Event</th><th>In</th><th>Out</th><th>Seq</th><th>RSSI</th></tr></thead>
+    <tbody id="events"><tr><td colspan="6">No changes yet.</td></tr></tbody>
+  </table>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let prev = {};
+const fmtTime = t => new Date(t * 1000).toLocaleTimeString();
+const LINK = { ok: "receiving", waiting: "waiting for board", stale: "no heartbeat" };
+
+function set(id, v) {
+  const el = $(id), s = String(v);
+  if (el.textContent !== s) {
+    el.textContent = s;
+    if (prev[id] !== undefined && (id === "in" || id === "out")) {
+      el.parentElement.classList.remove("flash"); void el.offsetWidth;
+      el.parentElement.classList.add("flash");
+    }
+    prev[id] = s;
+  }
+}
+
+function describe(e) {
+  if (e.kind === "first") return "first message";
+  if (e.kind === "reset") return "count reset";
+  if (e.kind === "restart") return "board restarted";
+  const parts = [];
+  if (e.d_in) parts.push((e.d_in > 0 ? "+" : "") + e.d_in + " in");
+  if (e.d_out) parts.push((e.d_out > 0 ? "+" : "") + e.d_out + " out");
+  return parts.join(", ") || e.kind;
+}
+
+async function poll() {
+  try {
+    const s = await (await fetch("/api/state", { cache: "no-store" })).json();
+    const has = s.seq !== null;
+    set("in", has ? s.in : "–"); set("out", has ? s.out : "–");
+    set("total", has ? s.total : "–"); set("inside", has ? s.inside : "–");
+    set("visible", has ? s.visible : "–");
+    set("age", s.age === null ? "–" : Math.round(s.age) + " s");
+    const l = $("link"); l.className = "pill " + s.link; l.textContent = LINK[s.link];
+    const avg = s.gaps.length ? (s.gaps.reduce((a, b) => a + b, 0) / s.gaps.length).toFixed(1) + " s" : "–";
+    $("meta").textContent = has
+      ? `seq ${s.seq} · RSSI ${s.rssi} dBm · ${s.msgs} messages (${s.seq_gaps} missed) · `
+        + `avg gap ${avg} · heartbeat ${s.heartbeat_s} s · ${s.address}`
+      : "Scanning… make sure the board is powered and running.";
+    $("events").innerHTML = s.events.length ? s.events.map(e =>
+      `<tr><td>${fmtTime(e.t)}</td><td>${describe(e)}</td><td>${e.in}</td><td>${e.out}</td>`
+      + `<td>${e.seq}</td><td>${e.rssi}</td></tr>`).join("")
+      : '<tr><td colspan="6">No changes yet.</td></tr>';
+    pollBattery(s);
+  } catch (err) {
+    const l = $("link"); l.className = "pill stale"; l.textContent = "receiver stopped";
+  }
+}
+const fmtDur = h => h == null ? "–" : h < 1 ? Math.round(h * 60) + " min"
+  : h < 48 ? h.toFixed(1) + " h" : (h / 24).toFixed(1) + " d";
+
+function pollBattery(s) {
+  const v = s.vbat, sm = s.vbat_summary;
+  set("vbat", sm ? (sm.mv / 1000).toFixed(3) + " V" : "–");
+  set("slope", sm && sm.slope_mv_h != null && sm.fit_n > 2 ? sm.slope_mv_h.toFixed(1) + " mV/h" : "–");
+  set("left", sm && sm.hours_left != null ? fmtDur(sm.hours_left) : "–");
+  set("nrst", sm || s.n_restarts ? String(s.n_restarts) : "–");
+  $("vmeta").textContent = sm
+    ? `running ${fmtDur(sm.run_h)} · ${sm.n} readings · min ${sm.min.toFixed(0)} / max ${sm.max.toFixed(0)} mV · ${sm.drop_mv >= 0 ? "−" + sm.drop_mv.toFixed(0) : "+" + (-sm.drop_mv).toFixed(0)} mV since start · `
+      + `trend over last ${sm.fit_h.toFixed(1)} h (${sm.fit_n} readings, window ${s.fit_hours} h) · cutoff ${s.cutoff_mv} mV`
+      + (s.vbat_scale !== 1 ? ` · scale ${s.vbat_scale}` : "")
+      + (v ? ` · last: adc ${v.adc}, seq ${v.seq}, ${v.why}, ${Math.round(s.now - v.t)} s ago` : "")
+      + (s.vbat_log ? ` · log ${s.vbat_log}` : "")
+      + (sm.hours_left == null ? " · estimate needs ≥ 1 h of falling voltage"
+                               : " · linear estimate (a LiPo stays flat, then drops fast near the end)")
+    : (v ? `VBAT messages arrive but read ~0 V (last adc ${v.adc}, ${s.vbat_invalid} invalid): the nRF sampled before its divider settled. Not plotted.`
+         : "No battery reading yet (firmware with EG_BLE_VBAT sends one ~1 s after each heartbeat).");
+  $("vmeta").textContent += s.n_restarts
+    ? " · restarts: " + s.restarts.map(r => new Date(r.t * 1000).toLocaleString() + " (" + r.how + ")").join(", ")
+    : "";
+}
+
+let series = null, lastN = -1;
+async function pollSeries() {
+  try {
+    const d = await (await fetch("/api/vbat", { cache: "no-store" })).json();
+    if (d.n !== lastN) { series = d; lastN = d.n; draw(); }
+  } catch (err) {}
+}
+
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function niceStep(range, n) {
+  const raw = range / n, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  return [1, 2, 5, 10].map(m => m * p).find(s => s >= raw);
+}
+function fmtAxisTime(t, span) {
+  const d = new Date(t * 1000);
+  return span > 2 * 86400
+    ? d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString([], { hour: "2-digit" })
+    : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function draw() {
+  const svg = $("vplot"); svg.innerHTML = "";
+  const pts = series ? series.points : [];
+  $("vtable").innerHTML = pts.slice(-20).reverse().map(p =>
+    `<tr><td>${new Date(p[0] * 1000).toLocaleString()}</td><td>${p[1].toFixed(0)}</td></tr>`).join("");
+  const W = svg.clientWidth || 700, H = 260, L = 48, R = 12, T = 10, B = 26;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  if (pts.length < 2) {
+    el("text", { x: W / 2, y: H / 2, "text-anchor": "middle" }, svg).textContent =
+      pts.length ? "One reading so far: the line starts with the second." : "Waiting for battery readings…";
+    return;
+  }
+  const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+  const ys = pts.map(p => p[1]).concat([series.cutoff_mv]);
+  let lo = Math.min(...ys), hi = Math.max(...ys);
+  const pad = Math.max(20, (hi - lo) * 0.08); lo -= pad; hi += pad;
+  const x = t => L + (t - t0) / Math.max(1, t1 - t0) * (W - L - R);
+  const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const ystep = niceStep(hi - lo, 5);
+  for (let v = Math.ceil(lo / ystep) * ystep; v <= hi; v += ystep) {
+    el("line", { class: "grid", x1: L, x2: W - R, y1: y(v), y2: y(v) }, svg);
+    el("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, svg).textContent = v.toFixed(0);
+  }
+  const nx = Math.max(2, Math.floor((W - L - R) / 110));
+  for (let i = 0; i <= nx; i++) {
+    const t = t0 + (t1 - t0) * i / nx;
+    el("text", { x: x(t), y: H - 6, "text-anchor": i === 0 ? "start" : i === nx ? "end" : "middle" }, svg)
+      .textContent = fmtAxisTime(t, t1 - t0);
+  }
+  el("line", { class: "ref", x1: L, x2: W - R, y1: y(series.cutoff_mv), y2: y(series.cutoff_mv) }, svg);
+  el("text", { x: W - R, y: y(series.cutoff_mv) - 4, "text-anchor": "end" }, svg).textContent = "cutoff " + series.cutoff_mv;
+  el("path", { class: "line", d: pts.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + "," + y(p[1]).toFixed(1)).join("") }, svg);
+  const last = pts[pts.length - 1];
+  el("circle", { class: "dot", cx: x(last[0]), cy: y(last[1]), r: 4 }, svg);
+  el("text", { x: x(last[0]) - 8, y: y(last[1]) - 8, "text-anchor": "end" }, svg).textContent = last[1].toFixed(0) + " mV";
+  // Hover: crosshair + tooltip on the nearest point
+  const xh = el("line", { class: "xhair", y1: T, y2: H - B, visibility: "hidden" }, svg);
+  const hd = el("circle", { class: "dot", r: 5, visibility: "hidden" }, svg);
+  const hit = el("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" }, svg);
+  const tip = $("tip");
+  hit.addEventListener("mousemove", ev => {
+    const r = svg.getBoundingClientRect(), mx = (ev.clientX - r.left) * W / r.width;
+    const tt = t0 + (mx - L) / (W - L - R) * (t1 - t0);
+    let best = 0;
+    for (let i = 1; i < pts.length; i++) if (Math.abs(pts[i][0] - tt) < Math.abs(pts[best][0] - tt)) best = i;
+    const p = pts[best], px = x(p[0]), py = y(p[1]);
+    xh.setAttribute("x1", px); xh.setAttribute("x2", px); xh.setAttribute("visibility", "visible");
+    hd.setAttribute("cx", px); hd.setAttribute("cy", py); hd.setAttribute("visibility", "visible");
+    tip.innerHTML = `<b>${p[1].toFixed(0)} mV</b><br>${new Date(p[0] * 1000).toLocaleString()}`
+      + `<br>${fmtDur((p[0] - t0) / 3600)} after start`;
+    tip.style.display = "block";
+    const cw = svg.parentElement.clientWidth;
+    tip.style.left = Math.min(px * r.width / W + 12, cw - tip.offsetWidth - 4) + "px";
+    tip.style.top = (svg.offsetTop + py * r.height / H - 20) + "px";
+  });
+  hit.addEventListener("mouseleave", () => {
+    xh.setAttribute("visibility", "hidden"); hd.setAttribute("visibility", "hidden"); tip.style.display = "none";
+  });
+}
+window.addEventListener("resize", draw);
+
+poll(); setInterval(poll, 500);
+pollSeries(); setInterval(pollSeries, 5000);
+
+</script>
+</body>
+</html>

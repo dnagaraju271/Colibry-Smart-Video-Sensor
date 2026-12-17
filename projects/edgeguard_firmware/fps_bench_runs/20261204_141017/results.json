@@ -1,0 +1,117 @@
+{
+ "time": "2026-12-04 14:10:17",
+ "spis": {
+  "best": {
+   "freq": 15000000.0,
+   "chunk": 8,
+   "seconds": 0.6526690790001339
+  },
+  "rows": [
+   {
+    "freq": 10000000.0,
+    "chunk": 4,
+    "seconds": 1.3194514560000243,
+    "ok": true,
+    "note": "SDK chunk (reference)"
+   },
+   {
+    "freq": 15000000.0,
+    "chunk": 4,
+    "seconds": 1.3058392469999944,
+    "ok": true
+   },
+   {
+    "freq": 15000000.0,
+    "chunk": 8,
+    "seconds": 0.6526690790001339,
+    "ok": true
+   }
+  ]
+ },
+ "fps": [
+  {
+   "fps": 7,
+   "ack": "EG_FPS_SET 7 static=35 miss\u0000YYOLLBF 2834 dets=0 visible=0 in=0 out=1 total=1",
+   "preview_off": {
+    "f_lines": 138,
+    "board_fps": 6.88,
+    "cam_missed": 0,
+    "skipped": 0,
+    "ovf": 0,
+    "sizeerr": 0,
+    "late": 0,
+    "frames_counted": 120,
+    "mean": 119.0,
+    "top": 106.0,
+    "mid": 138.0,
+    "bot": 77.0,
+    "skip_lines": 0
+   },
+   "preview_on": {
+    "f_lines": 73,
+    "board_fps": 6.9,
+    "cam_missed": 0,
+    "skipped": 0,
+    "ovf": 0,
+    "sizeerr": 0,
+    "late": 0,
+    "frames_counted": 70,
+    "mean": 119.0,
+    "top": 105.0,
+    "mid": 138.0,
+    "bot": 77.0,
+    "skip_lines": 0,
+    "preview_fps": 1.32,
+    "preview_frames_skipped_by_pc": 54,
+    "png_mean": 116.9,
+    "png_top_mid_bot": [
+     104.7,
+     137.6,
+     77.4
+    ]
+   }
+  },
+  {
+   "fps": 8,
+   "ack": "EG_FPS_SET 8 static=40 miss\u0000Y1OL&aF 3075 dets=0 visible=0 in=0 out=1 total=1",
+   "preview_off": {
+    "f_lines": 158,
+    "board_fps": 7.88,
+    "cam_missed": 0,
+    "skipped": 0,
+    "ovf": 0,
+    "sizeerr": 0,
+    "late": 0,
+    "frames_counted": 150,
+    "mean": 117.0,
+    "top": 103.0,
+    "mid": 136.0,
+    "bot": 76.0,
+    "skip_lines": 0
+   },
+   "preview_on": {
+    "f_lines": 84,
+    "board_fps": 7.89,
+    "cam_missed": 0,
+    "skipped": 0,
+    "ovf": 0,
+    "sizeerr": 0,
+    "late": 0,
+    "frames_counted": 70,
+    "mean": 115.0,
+    "top": 101.0,
+    "mid": 134.0,
+    "bot": 75.5,
+    "skip_lines": 0,
+    "preview_fps": 1.32,
+    "preview_frames_skipped_by_pc": 65,
+    "png_mean": 113.5,
+    "png_top_mid_bot": [
+     101.5,
+     133.5,
+     75.7
+    ]
+   }
+  }
+ ]
+}
