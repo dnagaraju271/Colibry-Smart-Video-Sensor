@@ -2,11 +2,9 @@
  * Unit test for eg_bg.c (background model + gate). Host build:
  *   make test
  * 1. eg_bg_sample_nnpa() on an NNPA-scrambled frame == eg_bg_sample_image().
- * 2. The frame sequence of tools/gen_bg_golden.py gives exactly the numbers
- *    the Python copy (tools/eg_bg.py) gave: same states, events, global
+ * 2. The synthetic frame sequence below gives exactly the numbers the
+ *    Python copy of eg_bg.c (development repository) gave: same states, events, global
  *    statistics, per-box decisions and background after every frame.
- * On the board (no host compiler needed): make all board=EVBTINY mode=bgtest,
- * load to SRAM, read EG_BGTEST PASSED/FAILED on the UART (test/bg_board_main.c).
  */
 #include <stdio.h>
 #include <string.h>
@@ -29,7 +27,7 @@ static int fails = 0;
 
 static int clip(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
 
-/* Same generator as tools/gen_bg_golden.py */
+/* Same generator as the one that produced bg_golden.h */
 static void make_frame(int kind, uint8_t *img) {
   int x, y;
   for (y = 0; y < H; y++)
@@ -51,7 +49,7 @@ static void make_frame(int kind, uint8_t *img) {
 static uint8_t g_img[W * H];            /* shared by both tests (board SRAM is small) */
 static uint32_t g_words[W * H / 4];
 
-/* Inverse of capture_frames.py descramble_nnpa_image(): image -> NNPA memory,
+/* Inverse of the SDK's descramble_nnpa_image(): image -> NNPA memory,
  * as the little-endian 32-bit words the CPU reads */
 static void scramble(const uint8_t *img, uint32_t *words) {
   int x, y;
@@ -93,7 +91,7 @@ static void test_golden(void) {
   uint32_t chk = 0;
   int f, i;
   eg_bg_default_config(&cfg);
-  cfg.fg_pct = 20;                              /* as tools/gen_bg_golden.py CFG */
+  cfg.fg_pct = 20;                              /* as for bg_golden.h */
   cfg.alpha_shift = 2; cfg.boot_frames = 1; cfg.learn_frames = 2; cfg.hold_frames = 2;
   eg_bg_init(&bg, &cfg);
   for (f = 0; f < BG_GOLDEN_N; f++) {
@@ -136,7 +134,7 @@ int test_bg_run(void) {
   test_sampling();
   test_golden();
   if (fails) { printf("test_bg: %d FAILED\n", fails); FLUSH(); return 1; }
-  printf("test_bg: all passed (NNPA sampling, %d golden frames == tools/eg_bg.py)\n", BG_GOLDEN_N);
+  printf("test_bg: all passed (NNPA sampling, %d golden frames == Python reference)\n", BG_GOLDEN_N);
   FLUSH();
   return 0;
 }

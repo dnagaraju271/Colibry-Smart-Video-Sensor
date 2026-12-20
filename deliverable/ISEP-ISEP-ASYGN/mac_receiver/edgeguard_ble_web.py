@@ -969,7 +969,7 @@ def main():
                     help="battery capacity for the Power panel's life estimate")
     ap.add_argument("--est-mw", type=float, default=1.4,
                     help="firmware's estimated power in mW, shown as 'estimated' "
-                         "(1.4: lp5_cont_f15_idle15, docs/POWER.md)")
+                         "(1.4: lp5_cont_f15_idle15 power model)")
     ap.add_argument("--firmware", default="lp5_cont_f15_idle15_aidge_v2_official",
                     help="firmware name written with each Power reading in the CSV")
     ap.add_argument("--demo", action="store_true", help="fake counts, no Bluetooth")

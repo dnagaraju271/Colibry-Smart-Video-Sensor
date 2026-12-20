@@ -1,6 +1,6 @@
 /*
  * EdgeGuard background model and gate. See eg_bg.h. Integer arithmetic only
- * (int64 for sums of products), mirrored exactly by tools/eg_bg.py.
+ * (int64 for sums of products), mirrored exactly by a Python copy used offline.
  */
 #include "eg_bg.h"
 #include <string.h>

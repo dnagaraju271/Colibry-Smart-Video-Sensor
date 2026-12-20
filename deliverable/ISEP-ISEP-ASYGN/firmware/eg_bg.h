@@ -20,8 +20,8 @@
  *                        (active tracks and kept boxes), so a person who
  *                        stands still is not absorbed
  *
- * tools/eg_bg.py is an integer-exact Python copy used for offline replay
- * (tools/bg_replay.py). Keep both in step.
+ * An integer-exact Python copy (development repository, not in this package)
+ * was used for offline replay of recorded sessions.
  */
 #ifndef EDGEGUARD_BG_H
 #define EDGEGUARD_BG_H
@@ -91,7 +91,7 @@ void eg_bg_init(eg_bg_t *bg, const eg_bg_config_t *cfg);   /* state WAIT: boot l
 void eg_bg_calibrate(eg_bg_t *bg);                         /* learn a new background now */
 
 /* Frame -> cell means. NNPA input memory (image row r in bytes r*160..,
- * pixels interleaved, see capture_frames.py descramble), read as 32-bit words. */
+ * pixels interleaved, see descramble_nnpa_image() in the SDK tools), read as 32-bit words. */
 void eg_bg_sample_nnpa(eg_bg_t *bg, const volatile uint32_t *nnpa_in);
 /* Same from a plain 160x120 image (host tests, replay). */
 void eg_bg_sample_image(eg_bg_t *bg, const uint8_t *img);

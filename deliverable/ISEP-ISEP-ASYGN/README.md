@@ -30,14 +30,19 @@ inference time and power come from the board.
 ```
 ISEP-ISEP-ASYGN/
 ├── EdgeGuard_Aidge.ipynb     the notebook: Keras model -> Aidge -> PTQ int8 -> F1 -> .nnpa -> figures
-├── requirements.txt          Python packages for the notebook
+├── requirements.txt          exact Python packages of the tested environment (pip freeze)
 ├── data/
 │   ├── board_val/            160 board-camera validation frames + YOLO labels (class cx cy w h)
 │   └── calib/                the 64 images the int8 quantization was calibrated with
 ├── model/
 │   └── edgeguard_aidge_v2.keras   the trained float32 detector
 ├── firmware/                 C sources for the ColibryNPU RISC-V (ColibryNPU SDK)
-│   ├── main.c, edgeguard_postproc.[ch], eg_bg.[ch], app_config.h, model_params*.h, Makefile
+│   ├── main.c                acquisition, NNPA inference, BLE, low-power loop
+│   ├── edgeguard_postproc.[ch]   decoding, tracker, line counting
+│   ├── eg_bg.[ch]            background model that drops static false boxes
+│   ├── app_config.h          all settings
+│   ├── model_params.h        output quantization of the shipped .nnpa (+ its md5)
+│   ├── Makefile              make final / make all / make check_model / make test
 │   ├── test/                 host unit tests (make test)
 │   └── bin/
 │       ├── edgeguard_lp5_cont_f15_idle15_aidge_v2_official.bin   firmware, flash at 0x0
@@ -48,15 +53,33 @@ ISEP-ISEP-ASYGN/
 ```
 
 The full training set (5,398 images: COCO people at 160×120 grayscale, plus frames recorded with the board's
-camera) is not included. The notebook needs only the two subsets in `data/`.
+camera) is not included. The notebook needs only the two subsets in `data/` (see *Data and licences*).
 
 ## 1. Run the notebook
 
 **Requirements:**
-- Linux or macOS with Python **3.12**. `aidge_export_colibry` supports Python 3.10–3.12.
+- Linux or macOS with Python **3.12** (tested: 3.12.3 on Linux x86_64). `aidge_export_colibry` supports 3.10–3.12.
 - About 3 GB of disk for the packages, which include TensorFlow.
-- Internet access for the installation: `aidge_export_colibry` installs from the Eclipse GitLab at commit `162a4c7`.
+- Internet access for the installation. Most packages come from PyPI, but **`aidge_export_colibry` installs from
+  git at `https://gitlab.eclipse.org/eclipse/aidge/aidge_export_colibry` (commit `162a4c7`), so
+  gitlab.eclipse.org must be reachable** (no account needed). Behind a firewall that blocks it, clone that
+  repository elsewhere and install it with `pip install ./aidge_export_colibry`.
 - No GPU and no board needed.
+
+`requirements.txt` is the `pip freeze` of the environment the notebook was tested in, so every version is
+pinned. The main ones:
+
+| Package | Version |
+|---|---|
+| Python | 3.12 |
+| aidge-core, aidge-backend-cpu, aidge-onnx, aidge-quantization | 0.10.0.post3 |
+| aidge_export_colibry | commit `162a4c7` |
+| colibry-npu (NNPA compiler) | 0.1.2 |
+| tensorflow / tf-keras | 2.18.1 / 2.18.0 |
+| numpy / onnx | 1.26.4 / 1.17.0 |
+| pillow / h5py / matplotlib | 13.0.0 / 3.16.0 / 3.11.2 |
+| jupyter / nbconvert / ipykernel | 1.1.1 / 7.18.0 / 7.4.0 |
+| bleak (for `mac_receiver/`) | 3.1.0 |
 
 ```bash
 cd ISEP-ISEP-ASYGN
@@ -73,7 +96,8 @@ bottom in about 3–4 minutes on a laptop CPU. It writes everything to `outputs/
 
 - `edgeguard_aidge_v2_float.onnx`: the Keras model converted to ONNX;
 - `colibry_export/dnn/aidge_model_bitstream.nnpa`: the exported model. The notebook checks that it is
-  byte-identical to `firmware/bin/edgeguard_aidge_v2_official_int8.nnpa` (md5 `bcc426cf…`);
+  byte-identical to `firmware/bin/edgeguard_aidge_v2_official_int8.nnpa` (md5 `bcc426cf…`), and that
+  `firmware/model_params.h` holds this model's output scale and md5;
 - `export_log.txt`: the Colibry compiler's report;
 - `model_summary.json`: all the figures of step 8.
 
@@ -108,20 +132,26 @@ The final build is the BLE-only build **`lp5_cont_f15_idle15_aidge_v2_official`*
 - low-power step 5 (the CPU sleeps between frames; UART off);
 - continuous BLE advertising with live updates (`ble=cont`);
 - 15 FPS both idle and active;
-- the official Aidge int8 model with its input scaling (`input_rescale=1`).
+- the official Aidge int8 model with its input scaling (`input_rescale=1`, the default).
 
 ```bash
 cd firmware
-make clean
-make all board=EVBTINY lp=5 fast=1 input_rescale=1 \
-    model_params=model_params_aidge_v2_official.h ble=cont idle_fps=15 active_fps=15
-cp build/edgeguard_flash_copy.bin bin/edgeguard_lp5_cont_f15_idle15_aidge_v2_official.bin
-make test      # optional: host unit tests of the post-processing and background model (no board)
+make final     # = make clean; make all board=EVBTINY lp=5 fast=1 input_rescale=1 ble=cont idle_fps=15 active_fps=15
+               #   then copies build/edgeguard_flash_copy.bin to bin/edgeguard_lp5_cont_f15_idle15_aidge_v2_official.bin
+make test      # optional: host unit tests of the post-processing and background model (no board, no SDK)
 ```
 
-This build gives a byte-identical copy of the prebuilt `.bin` (md5 `afbd8569…`).
-`model_params_aidge_v2_official.h` holds the model's output quantization: scale 0.135583282, zero point 128.
-The notebook prints the same values in step 5.
+`make final` gives a byte-identical copy of the prebuilt `.bin` (md5 `afbd8569…`).
+
+**Model parameters match the .nnpa.** `firmware/model_params.h` is the default and belongs to the shipped
+model: output scale 0.135583282, zero point 128, and `EG_MODEL_NNPA_MD5` = md5 of
+`bin/edgeguard_aidge_v2_official_int8.nnpa`. Two checks keep them together:
+- every `make all` (also a plain `make all`) compares that md5 with the `.nnpa` before compiling and stops with
+  `check_model: FAILED` if they differ (`make check_model` runs the check alone; `NNPA=path` checks another file);
+- the notebook (steps 5 and 7) checks the header's scale against Aidge's quantization and its md5 against the
+  exported `.nnpa`.
+
+A new model needs a new `model_params.h` (scale from step 5, md5 from step 7).
 
 **Flash.** The ColibryProbe must be on USB and the board powered (J1 in, PWR_OFF toggled on). Stop every other
 program that uses the probe's FTDI first (serial console, live viewer). Flash the model and then the firmware,
@@ -149,7 +179,7 @@ change. It also sends the battery voltage every 30 s (`0x54AD`).
 
 ```bash
 cd mac_receiver
-python3 -m pip install bleak
+python3 -m pip install bleak==3.1.0     # version tested (see requirements.txt)
 python3 edgeguard_ble_web.py --demo     # page test without Bluetooth (fake counts), Ctrl+C to stop
 python3 edgeguard_ble_web.py            # real board
 open http://127.0.0.1:8080
@@ -194,12 +224,16 @@ The NNPA itself uses about 68.7 µJ per inference (compiler estimate).
 the board's EXT_VBAT side. The board then runs at 3.3 V, and the probe's UART and SPI lines can feed or draw a
 little current that bypasses J1. Use it for a quick check.
 
-## Versions
+## Data and licences
 
-| Package | Version |
-|---|---|
-| aidge_core, aidge_backend_cpu, aidge_onnx, aidge_quantization | 0.10.0.post3 |
-| aidge_export_colibry | 0.1.0, commit `162a4c7` (https://gitlab.eclipse.org/eclipse/aidge/aidge_export_colibry) |
-| colibry-npu (NNPA compiler) | 0.1.2 |
-| TensorFlow / tf_keras | 2.18.1 / 2.18.0 |
-| Python | 3.12 |
+- **Board-camera images (ours).** The 644 labelled board images (421 with a person, 223 without) were recorded
+  by our team with the Colibry Tiny Evalboard camera and labelled by us. This folder contains 180 of them: the
+  160 frames in `data/board_val/` (names `bc_*`) and 20 of the calibration images in `data/calib/` (`bc_*`).
+- **COCO images.** 44 of the 64 calibration images in `data/calib/` (names = COCO image ids, e.g.
+  `000000011631.png`) come from the [COCO dataset](https://cocodataset.org/), resized to 160×120 grayscale.
+  The COCO annotations are licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the images remain under their own Flickr licences
+  (see the [COCO terms of use](https://cocodataset.org/#termsofuse)). They are included only to reproduce the
+  int8 calibration.
+- **Software.** `aidge_export_colibry` and the Aidge packages are Eclipse Aidge projects (EPL-2.0).
+  `colibry-npu` and the ColibryNPU SDK are ASYGN's, under their own licence. The SDK is not included.

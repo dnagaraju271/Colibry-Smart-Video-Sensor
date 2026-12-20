@@ -12,7 +12,7 @@
  * The camera/NNPA/BLE sequence follows the SDK example 40_video_numbers_ble,
  * which is the vendor's known-working camera -> NNPA -> BLE path. The PC image
  * streaming handshake (SCU_CORE_MSG_0) is kept so the vendor script
- * stream_img_spi.py and tools/capture_frames.py work with this firmware.
+ * stream_img_spi.py (SDK) and our PC viewers keep working with this firmware.
  */
 #include <stdio.h>
 #include "chip.h"
@@ -22,7 +22,7 @@
 #include "app_config.h"
 #include "edgeguard_postproc.h"
 #include "eg_bg.h"
-#ifdef EG_MODEL_PARAMS_FILE                /* make ... model_params=model_params_aidge_v1.h */
+#ifdef EG_MODEL_PARAMS_FILE                /* make ... model_params=other_params.h  */
 #include EG_MODEL_PARAMS_FILE
 #else
 #include "model_params.h"
@@ -52,9 +52,9 @@
 #endif
 
 /* SCU_CORE_MSG_0 handshake values (must match the PC streaming scripts).
- * 5 -> 10 is the vendor protocol (stream_img_spi.py, capture_frames.py): the
+ * 5 -> 10 is the vendor protocol (SDK stream_img_spi.py): the
  *   board WAITS until the PC has read the frame from NNPA memory (~1.5 s).
- * 6 -> 11 is the EdgeGuard preview protocol (live_web.py, fps_bench.py): the
+ * 6 -> 11 is the EdgeGuard preview protocol (our PC live viewer): the
  *   board copies the frame to an SRAM buffer (~1 ms), writes its address to
  *   SCU_CORE_MSG_2 and the number of the 'F' line that follows to
  *   SCU_CORE_MSG_3, sets 11 and carries on. The PC reads the copy while the
@@ -66,7 +66,7 @@ enum app_messages {MSG_NO_STREAMING = 0,
                    MSG_IMAGE_READY_FOR_DL = 10,
                    MSG_IMAGE_COPIED = 11};
 
-/* SCU_CORE_MSG_1: commands from the PC over SPIS (tools/live_web.py). The
+/* SCU_CORE_MSG_1: commands from the PC over SPIS (live viewer).    The
  * firmware clears the register after acting on it. */
 #define EG_CMD_RESET_COUNTS  0xEC0DE001u
 #define EG_CMD_SET_FPS       0xEC0DF000u   /* | fps (1..30): camera frame rate */
@@ -362,7 +362,7 @@ static void print_nnpa_info(void) {
 }
 
 #if EG_MODE == EG_MODE_CALIBRATE
-/* Hex dump in a format parsed by tools/calibrate_ofmap_layout.py */
+/* Hex dump in a format parsed by our output-layout calibration tool */
 static void hex_dump(const char *tag, volatile const uint8_t *p, uint32_t n) {
   uint32_t i;
   printf("%s_BEGIN %u\n", tag, (unsigned)n);
@@ -625,7 +625,7 @@ static void __attribute__((unused)) postprocess_and_report(void) {
 #if EG_LIVE_TIMING
   {
     /* EG_T <frame> t=<RTC count> inf=<us> lat=<us>: one line per processed
-     * frame; live_web takes the Board FPS from t (board clock, EG_LF_HZ). */
+     * frame; the live viewer takes the Board FPS from t (board clock, EG_LF_HZ). */
     uint32_t now = RTC_NOW();
     printf("EG_T %u t=%u inf=%u lat=%u\n", (unsigned)eg.frame_index, (unsigned)now,
            (unsigned)((uint64_t)(lpt_inf1 - lpt_inf0) * 1000000u / EG_LF_HZ),
@@ -881,7 +881,7 @@ int main() {
          EG_BG_MARGIN_CELLS, EG_BG_HOLD_MARGIN_CELLS);
 #endif
 #if !EG_MODEL_PARAMS_GENERATED
-  printf("WARNING: model_params.h is a placeholder; run tools/gen_model_params.py\n");
+  printf("WARNING: model_params.h is a placeholder; regenerate it from the model export\n");
 #endif
   printf("--------------------------------------------\n");
   printf_flush();

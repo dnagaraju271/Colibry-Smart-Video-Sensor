@@ -6,11 +6,11 @@
 
 /* ---- Run mode ------------------------------------------------------------
  * EG_MODE_STREAM_ONLY : camera -> NNPA input, no inference. Use with
- *                       tools/capture_frames.py to view/save camera frames
+ *                       a PC viewer to view/save camera frames
  *                       (roadmap step 2, dataset collection).
  * EG_MODE_CALIBRATE   : runs inference on ONE frame, dumps raw NNPA input and
  *                       output over UART, then stops. Feed the log to
- *                       tools/calibrate_ofmap_layout.py (step 3 validation).
+ *                       a layout check against the Aidge export (validation).
  * EG_MODE_RUN         : full pipeline: detect, track, count, LED, BLE.     */
 #define EG_MODE_STREAM_ONLY  0
 #define EG_MODE_CALIBRATE    1
@@ -23,7 +23,7 @@
 /* ---- Camera / board ---------------------------------------------------- */
 #ifndef EG_VIDEO_FPS                     /* make ... video_fps=N */
 #define EG_VIDEO_FPS               8      /* camera frame rate at boot; the PC can change it at run time
-                                             (EG_CMD_SET_FPS, tools/fps_bench.py). fps_bench 2026-12-04:
+                                             (EG_CMD_SET_FPS, PC frame-rate bench).      2026-12-04:
                                              2..8 fps all 0 skipped/ovf/late, board 7.88 fps at 8, same
                                              with the preview on; brightness held (AE). Was 2: at 4 fps the old
                                              loop cut frames (clocks gated / PLL off during a readout,
@@ -47,7 +47,7 @@
                                              clock on (~1 uA). 0 = no RTC, no backstop (old). */
 
 /* ---- Detection / tracking (see eg_config_t) ---------------------------- */
-#ifndef EG_SCORE_THRESHOLD               /* tracker=tuned: tracker_tuned.h */
+#ifndef EG_SCORE_THRESHOLD               /* can be overridden with -D */
 #define EG_SCORE_THRESHOLD         0.50f   /* best on held-out own scenes with EG_CONTAIN_PCT 70 */
 #endif
 #define EG_NMS_IOU_PCT             50
@@ -56,14 +56,14 @@
                                            smaller) and scores like 55 on the 111 own scene frames */
 #define EG_MIN_BOX_H_PX            12
 #define EG_MATCH_IOU_PCT           20
-#ifndef EG_MATCH_MAX_DIST_PX               /* tracker=tuned: tracker_tuned.h */
+#ifndef EG_MATCH_MAX_DIST_PX               /* can be overridden with -D */
 #define EG_MATCH_MAX_DIST_PX       30
 #endif
 #define EG_MIN_HITS                2
 #define EG_MAX_MISSED_MS           1500   /* drop a track after 1.5 s unseen (was 3 frames @2 fps)   */
 #define EG_SIZE_GATE_X10           20     /* refuse a track match if box HEIGHT changes > 2x; 0 = off.
                                              04707c9 also gated width: that split real walkers */
-#ifndef EG_MIN_TRAVEL_PX               /* tracker=tuned: tracker_tuned.h */
+#ifndef EG_MIN_TRAVEL_PX               /* can be overridden with -D */
 #define EG_MIN_TRAVEL_PX           30     /* a crossing needs the centre 30 px from the track's birth
                                              point: box flicker on the line never counts (new)  */
 #endif
@@ -78,12 +78,12 @@
 /* ---- Background model + gate (eg_bg.c) ---------------------------------
  * A 40x30 background of the empty scene (4x4-pixel cell means) is learned at
  * boot, EG_BG_BOOT_MS after the camera starts (auto-exposure settled), and on
- * demand (EG_CMD_CALIB_BG: live_web "Calibrate background"). The room must
+ * demand (EG_CMD_CALIB_BG: PC viewer "Calibrate background"). The room must
  * be empty while it learns (EG_BG_LEARN_MS).
  * Gate: a box is dropped when fewer than EG_BG_FG_PCT % of its cells differ
  * from the background by more than EG_BG_FG_LEVEL grey levels, after fitting
  * brightness (gain 1/2..2 + offset) over the box and allowing a shift of
- * EG_BG_SHIFT_CELLS cells (camera shake). Replay (tools/bg_replay.py) of
+ * EG_BG_SHIFT_CELLS cells (camera shake). Offline replay (Python) of
  * sessions 143400 / 150007: static boxes (wall object, window glare) 0-2 %,
  * people 33-100 % (all 118 kept). In 142307 the camera was knocked twice; after a knock a
  * person in view is re-learned into the background (0-22 %) until they move.
@@ -131,12 +131,12 @@
 /* ---- Virtual counting line --------------------------------------------- */
 #define EG_LINE_ORIENT             EG_LINE_VERTICAL   /* people walk left<->right */
 #define EG_LINE_POS_PX             80                 /* middle of 160 px width  */
-#ifndef EG_LINE_HYSTERESIS_PX               /* tracker=tuned: tracker_tuned.h */
+#ifndef EG_LINE_HYSTERESIS_PX               /* can be overridden with -D */
 #define EG_LINE_HYSTERESIS_PX      8      /* dead band +/-8 px. History: 6 (ea81699), 15 (04707c9).
                                              Open-room walk 212845: 15 + 2 frames/side counted
                                              6/10 passes, 8 + 1 frame/side 10/10; 10 loses a walk */
 #endif
-#ifndef EG_SIDE_CONFIRM_MS               /* tracker=tuned: tracker_tuned.h */
+#ifndef EG_SIDE_CONFIRM_MS               /* can be overridden with -D */
 #define EG_SIDE_CONFIRM_MS         500    /* time on a side before/after a crossing: 1 frame @2 fps,
                                              2 @4 fps (04707c9 used 2 frames @2 fps = 1 s: lost walks).
                                              Durations above are turned into frames at the current
@@ -170,7 +170,7 @@
 /* ---- Low-power mode (stage C) ------------------------------------------
  * make all lp=N  (N = 0..5, cumulative; lp=5 is the full EG_LOW_POWER build).
  * Each step is a separate build so the PPK2 can measure what it saves
- * (docs/POWER.md).
+ * (see README.md, power measurement).
  *   0  bench firmware: UART log, PC preview, 8 fps, BLE 300 ms continuous
  *   1  quiet: printf compiled out (uart_printf=0, UART clock off), no LED
  *   2  no PC link: SPIS DMA off, no preview buffer (19.2 kB), no PC commands,
@@ -198,7 +198,7 @@
                                              makes by toggling a pin on each 32768 Hz tick: 16384 Hz.
                                              The SDK assumes 32768 (its RTC times are 2x long).
                                              Board 2026-12-07: 166.4k counts per 10.15 s.        */
-/* lp=5 fast variant (make ... lp=5 fast=1 -> bin/lp/edgeguard_lp5_fast.bin).
+/* lp=5 fast variant (make ... lp=5 fast=1).
  * Board 2026-12-10 (uart_lp5_uart.log): the camera finishes the 1 s idle
  * frame period before a new rate applies, so the first frame after the
  * waking detection came 1.0 s later; a walker crossing in 1-2 s was
@@ -215,7 +215,7 @@
  * make ... fast=1 idle_fps=2 overrides the idle rate.                    */
 /* make ... live=1: live-view build (bench, lp=0). Per processed frame an
  * "EG_T <frame> t=<rtc> inf=<us> lat=<us>" line (board clock, inference,
- * frame landed -> count updated) for the Board FPS on live_web; the preview
+ * frame landed -> count updated) for the Board FPS on the PC; the preview
  * image is copied only every EG_PREVIEW_EVERY frames (the PC never makes the
  * board wait); UART at EG_UART_BAUD so the per-frame log fits a 15 fps frame. */
 #ifndef EG_LIVE_TIMING
@@ -240,8 +240,8 @@
 #ifndef EG_LP_IDLE_FPS
 #define EG_LP_IDLE_FPS             3
 #endif
-#ifndef EG_LP_ACTIVE_FPS                  /* make ... active_fps=N (bin/lp/edgeguard_lp5_f10/f15) */
-#define EG_LP_ACTIVE_FPS           6      /* awake 107 ms of 167 ms; fps_bench: 2..8 fps clean */
+#ifndef EG_LP_ACTIVE_FPS                  /* make ... active_fps=N (final build: 15) */
+#define EG_LP_ACTIVE_FPS           6      /* awake 107 ms of 167 ms; bench: 2..8 fps clean */
 #endif
 #define EG_LP_FAST_WINDOW_MS       3000
 #define EG_LP_FAST_SCORE           0.40f  /* walker boxes score 50-60 % (bench log): 0.50 drops many */
@@ -252,7 +252,7 @@
 #define EG_LP_IDLE_FPS             1
 #endif
 #ifndef EG_LP_ACTIVE_FPS
-#define EG_LP_ACTIVE_FPS           4      /* fps_bench: 2..8 fps clean; 1 fps tested 2026-12-07 */
+#define EG_LP_ACTIVE_FPS           4      /* bench: 2..8 fps clean; 1 fps tested 2026-12-07 */
 #endif
 #endif
 #define EG_LP_IDLE_AFTER_MS        3000

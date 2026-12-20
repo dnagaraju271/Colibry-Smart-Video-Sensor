@@ -30,8 +30,8 @@ extern "C" {
 #define EG_GRID_H          30
 #define EG_VALUES_PER_CELL  5   /* objectness, x off, y off, width, height */
 
-/* Output memory layouts the firmware can read. Use the calibration tool
- * (tools/calibrate_ofmap_layout.py) to find the right one for your .nnpa. */
+/* Output memory layouts the firmware can read. A mode=calibrate build dumps
+ * one frame's NNPA output to find the right one for a new .nnpa.       */
 #define EG_LAYOUT_HWC        0  /* [row][col][ch], dense                   */
 #define EG_LAYOUT_CHW        1  /* [ch][row][col], dense                   */
 #define EG_LAYOUT_HWC_PAD8   2  /* [row][col][8]: channels padded to 8     */
