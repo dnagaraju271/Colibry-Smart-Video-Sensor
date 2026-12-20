@@ -21,6 +21,7 @@
 #endif
 
 /* ---- Camera / board ---------------------------------------------------- */
+#ifndef EG_VIDEO_FPS                     /* make ... video_fps=N */
 #define EG_VIDEO_FPS               8      /* camera frame rate at boot; the PC can change it at run time
                                              (EG_CMD_SET_FPS, tools/fps_bench.py). fps_bench 2026-12-04:
                                              2..8 fps all 0 skipped/ovf/late, board 7.88 fps at 8, same
@@ -28,6 +29,7 @@
                                              loop cut frames (clocks gated / PLL off during a readout,
                                              1.5 s blocking preview). Now gated only during inference and
                                              cut frames are detected and skipped (EG_FRAME skipped=)   */
+#endif
 #define EG_CAMERA_ONCHIP_MCLK      1
 #define EG_BITSTREAM_FLASH_ADDR    0x20000
 #define EG_CHIP_VDD_VOLTAGE        0.80
@@ -211,6 +213,20 @@
  *     walker moves ~30-50 px across the wake gap). After the window, while
  *     still active (someone lingering), the normal values above apply.
  * make ... fast=1 idle_fps=2 overrides the idle rate.                    */
+/* make ... live=1: live-view build (bench, lp=0). Per processed frame an
+ * "EG_T <frame> t=<rtc> inf=<us> lat=<us>" line (board clock, inference,
+ * frame landed -> count updated) for the Board FPS on live_web; the preview
+ * image is copied only every EG_PREVIEW_EVERY frames (the PC never makes the
+ * board wait); UART at EG_UART_BAUD so the per-frame log fits a 15 fps frame. */
+#ifndef EG_LIVE_TIMING
+#define EG_LIVE_TIMING             0
+#endif
+#ifndef EG_PREVIEW_EVERY
+#define EG_PREVIEW_EVERY           1
+#endif
+#ifndef EG_UART_BAUD
+#define EG_UART_BAUD               0      /* 0 = SDK default 115200 */
+#endif
 #ifndef EG_APPLY_INPUT_RESCALE            /* make ... input_rescale=1: official int8 export (main.c) */
 #define EG_APPLY_INPUT_RESCALE     0
 #endif
@@ -242,5 +258,20 @@
 #define EG_LP_IDLE_AFTER_MS        3000
 #define EG_LP_BLE_BURST_MS         2000   /* ~7 adverts at 300 ms per message */
 #define EG_LP_BLE_HEARTBEAT_MS     30000  /* receiver: --heartbeat 30 */
+/* make ... ble=cont: continuous advertising instead of bursts (2026-12-17).
+ * The nRF advertises every 300 ms from boot and never stops; the payload is
+ * rewritten on every count change at once, when 'visible' changes (at most
+ * once per EG_BLE_CONT_MIN_GAP_MS, i.e. once per advert), and as a heartbeat
+ * every EG_BLE_CONT_HEARTBEAT_MS (new seq each time: the receiver can tell a
+ * live Colibry from an nRF still repeating an old payload). Mac receiver:
+ * --heartbeat 2. VBAT goes out every EG_BLE_CONT_VBAT_MS: it replaces the
+ * counts payload for ~0.7 s (2 adverts) until the next heartbeat.         */
+#ifndef EG_BLE_CONTINUOUS
+#define EG_BLE_CONTINUOUS          0
+#endif
+#define EG_BLE_CONT_HEARTBEAT_MS   1000
+#define EG_BLE_CONT_MIN_GAP_MS     300    /* = the nRF advertising interval */
+#define EG_BLE_CONT_VBAT_MS        30000
+#define EG_BLE_CONT_VBAT_DELAY_MS  300    /* VBAT message after the counts that read it */
 
 #endif /* EDGEGUARD_APP_CONFIG_H */

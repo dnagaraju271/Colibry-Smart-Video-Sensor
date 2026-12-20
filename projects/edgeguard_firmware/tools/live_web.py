@@ -38,9 +38,11 @@ Run in the VM (the FTDI needs root):
 then open http://<VM IP>:8000 . Ctrl+C stops it and lets the board run freely.
 """
 import argparse
+import collections
 import io
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -114,7 +116,7 @@ def ensure_dir(d: Path):
 
 class State:
     def __init__(self):
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()   # reentrant: state_json -> board_timing
         self.frame = None            # latest np.uint8 (120,160)
         self.frame_seq = 0
         self.frame_t = 0.0
@@ -131,6 +133,9 @@ class State:
         self.stream_on = True        # Live/Pause toggle on the page
         self.streaming = False       # handshake currently armed
         self.board_fps = 0.0
+        self.timing = collections.deque()  # (frame, rtc, inf_us, lat_us) from EG_T lines (live=1 builds)
+        self.cam_fps = None          # camera rate from EG_LP / boot banner
+        self.timing_t = 0.0          # PC time of the last EG_T line
         self.last_f_t = 0.0
         self.record = None           # None | "person" | "negative"
         self.rec_total = {c: count_pngs(c) for c in CLASSES}
@@ -182,7 +187,7 @@ class State:
         f.write(json.dumps(obj) + "\n")
 
     def start_session(self):
-        p = ROOT / "walk_sessions" / time.strftime("%Y%m%d_%H%M%S")
+        p = ROOT / "walk_sessions" / (getattr(self, "fixed_session", None) or time.strftime("%Y%m%d_%H%M%S"))
         ensure_dir(p)
         self.close_session()
         self.session = p
@@ -381,7 +386,7 @@ def uart_loop(args):
         try:
             if args.uart.startswith("ftdi://") and not args.no_spis_wait:
                 SPIS_OPEN.wait(10)          # pyftdi: open the SPI channel first
-            ser = FAST.open_uart(args.uart, timeout=0.5)
+            ser = FAST.open_uart(args.uart, timeout=0.5, baud=args.baud)
         except Exception as exc:  # noqa: BLE001
             S.uart_status = f"cannot open {args.uart}: {exc}"
             time.sleep(2)
@@ -416,6 +421,19 @@ def uart_loop(args):
                         for k in [k for k in S.bg_by_frame if k < bgl["frame"] - 40]:
                             S.bg_by_frame.pop(k)
                     continue
+                if line.startswith("EG_T "):
+                    m = EG_T_RE.match(line)
+                    if m:
+                        with S.lock:
+                            S.timing.append(tuple(int(v) for v in m.groups()))
+                            S.timing_t = now
+                            while len(S.timing) > 2 and \
+                                    ((S.timing[-1][1] - S.timing[0][1]) & 0xFFFFFFFF) > LF_HZ * FPS_WINDOW_S:
+                                S.timing.popleft()
+                    continue
+                m = CAM_FPS_RE.search(line)
+                if m:
+                    S.cam_fps = int(m.group(1))
                 if line.startswith("EG_CFG"):
                     S.fw_cfg = line[len("EG_CFG"):].strip()
                 stats = parse_stats(line)
@@ -565,11 +583,41 @@ def render_png():
         txt = f"in {det['in']}   out {det['out']}   visible {det['visible']}"
         d.rectangle([0, 0, 330, 28], fill=(0, 0, 0))
         d.text((8, 4), txt, fill=(255, 255, 255), font=FONT)
+        bt = board_timing()
+        if bt["rtc_fps"] is not None:          # live=1 firmware: the board's real rate
+            ftxt = f"board {bt['rtc_fps']:.1f} fps"
+            d.rectangle([640 - 210, 0, 640, 28], fill=(0, 0, 0))
+            d.text((640 - 202, 4), ftxt, fill=(255, 220, 60), font=FONT)
     out = io.BytesIO()
     big.save(out, format="PNG")
     with S.lock:
         S.png, S.png_seq = out.getvalue(), key
     return S.png
+
+
+EG_T_RE = re.compile(r"EG_T (\d+) t=(\d+) inf=(\d+) lat=(\d+)")
+CAM_FPS_RE = re.compile(r"(?:EG_LP \d+ fps=|\(mode \d+, )(\d+)")
+LF_HZ = 16384                       # board RTC (EG_LF_HZ)
+FPS_WINDOW_S = 3.0
+
+
+def board_timing():
+    """Board FPS from the board's own clock: processed frames (EG_T lines) per
+    second over the last FPS_WINDOW_S of RTC time, plus mean inference and
+    frame-landed -> count-updated latency. None without live=1 firmware or
+    when the last EG_T line is older than 2 s (board stopped)."""
+    with S.lock:
+        tm = list(S.timing)
+        last = S.timing_t
+    out = {"rtc_fps": None, "inf_ms": None, "lat_ms": None, "cam_fps": S.cam_fps,
+           "rtc_frames": len(tm)}
+    if len(tm) >= 2 and time.time() - last < 2.0:
+        span = ((tm[-1][1] - tm[0][1]) & 0xFFFFFFFF) / LF_HZ
+        if span > 0:
+            out["rtc_fps"] = round((len(tm) - 1) / span, 2)
+        out["inf_ms"] = round(sum(x[2] for x in tm) / len(tm) / 1000, 1)
+        out["lat_ms"] = round(sum(x[3] for x in tm) / len(tm) / 1000, 1)
+    return out
 
 
 def state_json():
@@ -582,6 +630,7 @@ def state_json():
             "mean": round(float(img.mean()), 1) if img is not None else None,
             "fps": round(S.fps, 2),
             "board_fps": round(S.board_fps, 2),
+            **board_timing(),
             "stream_on": S.stream_on, "streaming": S.streaming,
             "record": S.record, "rec_total": S.rec_total, "rec_run": S.rec_run,
             "rec_skipped": S.rec_skipped, "dataset": str(DATASET.relative_to(ROOT)),
@@ -694,11 +743,18 @@ def main():
                     help="pause the image during the walk test even with the fast preview")
     ap.add_argument("--legacy-spis", action="store_true",
                     help="use the vendor handshake (board waits for each download)")
+    ap.add_argument("--session", default=None, metavar="NAME",
+                    help="log UART/boxes to walk_sessions/NAME from start-up (walk tests started on the page use it too)")
+    ap.add_argument("--baud", type=int, default=115200,
+                    help="board UART baud rate: 1000000 for live=1 firmware (edgeguard_live_*.bin)")
     ap.add_argument("--fps", type=int, default=0, help="set the camera frame rate at start (EG_CMD_SET_FPS)")
     args = ap.parse_args()
     S.snap_every = args.test_snapshot_s
     S.test_pause = args.test_pause
     args_min_change[0] = args.min_change
+    if args.session:
+        S.fixed_session = args.session
+        print(f"Logging to {S.start_session()}")
 
     spis = threading.Thread(target=spis_loop, args=(args,), daemon=True)
     spis.start()

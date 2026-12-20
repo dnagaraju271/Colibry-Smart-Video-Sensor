@@ -56,6 +56,18 @@ endif
 ifeq ($(tracker),tuned)
 CFLAGS += -include $(CURDIR)/tracker_tuned.h
 endif
+# ble=cont: continuous advertising (300 ms) with live payload updates, not bursts (EG_BLE_CONTINUOUS)
+ifeq ($(ble),cont)
+CFLAGS += -DEG_BLE_CONTINUOUS=1
+endif
+# live=1: live-view build (EG_T per frame, preview every 2nd frame, UART 1 Mbaud; live_web.py --baud 1000000)
+ifeq ($(live),1)
+CFLAGS += -DEG_LIVE_TIMING=1 -DEG_PREVIEW_EVERY=2 -DEG_UART_BAUD=1000000
+endif
+# video_fps=N: camera frame rate at boot (lp<4 builds)
+ifneq ($(video_fps),)
+CFLAGS += -DEG_VIDEO_FPS=$(video_fps)
+endif
 # noinfer=1: no NNPA inference (power measurement build, docs/POWER.md)
 ifeq ($(noinfer),1)
 CFLAGS += -DEG_NO_INFER=1

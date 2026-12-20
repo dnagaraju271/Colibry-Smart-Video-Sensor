@@ -72,16 +72,16 @@ def connect(sdk, freq=SAFE_FREQ, p=None):
 UART_URL = "ftdi://ftdi:4232hp/3"      # board UART = 3rd FTDI channel (= /dev/ttyUSB2)
 
 
-def open_uart(dev=UART_URL, timeout=0.2):
-    """Board UART at 115200. Through pyftdi by default: with the kernel's
+def open_uart(dev=UART_URL, timeout=0.2, baud=115200):
+    """Board UART at 115200 (live=1 builds: 1000000). Through pyftdi by default: with the kernel's
     ftdi_sio driver on the UART channel (/dev/ttyUSB2), pyftdi's SPI on channel
     2 of the same chip returns stale words (seen 2026-12-04, without sudo).
     A /dev/tty... path still works when SPIS is not used."""
     if dev.startswith("ftdi://"):
         from pyftdi.serialext import serial_for_url
-        return serial_for_url(dev, baudrate=115200, timeout=timeout)
+        return serial_for_url(dev, baudrate=baud, timeout=timeout)
     import serial
-    return serial.Serial(dev, 115200, timeout=timeout)
+    return serial.Serial(dev, baud, timeout=timeout)
 
 
 def send_command(intf, value, timeout=5.0):

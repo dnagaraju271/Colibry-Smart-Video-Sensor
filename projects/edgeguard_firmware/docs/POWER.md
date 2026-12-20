@@ -425,3 +425,44 @@ Function selector switch on nRF/SWD; no J-Link needed):
    next exchange (≥ 1 s later), so no Colibry change.
 5. `make flash` (app only, SoftDevice kept), probe switch back to Colibry, rebuild
    lp=5 with vbat=1, compare the reading with a multimeter on EXT_VBAT.
+
+## Continuous advertising + 16/15 fps builds (2026-12-17, new EvalboardTiny)
+
+Builds:
+- `bin/lp/edgeguard_lp5_cont_f16_aidge_v2_official.bin` (+ `_uart`)
+- `bin/lp/edgeguard_lp5_cont_f15_aidge_v2_official.bin` (+ `_uart`)
+
+Make flags: `lp=5 fast=1 input_rescale=1 model_params=model_params_aidge_v2_official.h ble=cont idle_fps=5 active_fps=16|15`.
+
+**BLE (`ble=cont`, EG_BLE_CONTINUOUS):**
+- The nRF advertises every 300 ms from boot and never stops.
+- The payload is rewritten at once on a count change, on a `visible` change (at most once per advert), and as a heartbeat every 1 s.
+- VBAT goes out every 30 s and replaces the counts payload for about 0.7 s.
+- The nRF app is unchanged.
+- Receiver: `--heartbeat 2`.
+
+**Per-frame timing on the new board** (walk_sessions/20261217_150612_newboard_b, lp5 UART, daylight):
+
+| Phase | Time |
+|---|---|
+| readout | 10.5 ms |
+| inference | 32.7 ms |
+| post | ~5.5 ms |
+| **awake per frame** | **~49 ms** |
+
+The old board read 69 ms here, so that limit doesn't apply to this board. At 16 fps (62.5 ms) there is ~14 ms of margin; at 15 fps (66.7 ms), ~18 ms. Two risks:
+- A longer exposure in dim light grows the readout. Above ~24 ms, 16 fps starts cutting frames.
+- The UART twin adds ~10–15 ms of log per frame, so it can run late where the BLE build doesn't.
+
+**Model** (same parameters as above): per frame 10.5 × 0.4 + 32.7 × 2.1 + 5.5 × 1.0 = 78 µC = 63 µJ at 0.8 V; sleep 50 µA at 0.8 V; camera 15 + 14.4·fps µW. nRF while advertising continuously: 3 µA base + 10 µA LF clock output + 50 µA advertising every 300 ms = 63 µA at 3.0 V = 189 µW (bursts: 48 µW).
+
+| Mode | Core | Camera | nRF | Total | Battery side (η 0.85) |
+|---|---|---|---|---|---|
+| idle 5 fps | 344 µW | 87 µW | 189 µW | **620 µW** | **0.73 mW** |
+| active 15 fps | 952 µW | 231 µW | 189 µW | **1372 µW** | **1.61 mW** |
+| active 16 fps | 1012 µW | 245 µW | 189 µW | **1446 µW** | **1.70 mW** |
+| 5 % of the time active at 16 fps | | | | **661 µW** | **0.78 mW** |
+
+- **All are under 2 mW**, but 16 fps active leaves only ~0.3 mW of headroom.
+- Not included: regulator quiescent current, board LEDs, leakage, and the real PAG7920 figure. A PPK2 measurement decides.
+- Continuous advertising costs ~140 µW more than bursts, about +20 % at idle.

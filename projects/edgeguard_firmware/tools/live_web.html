@@ -26,6 +26,8 @@
   .stats dt { color:var(--dim); } .stats dd { margin:0; }
   .counts { display:flex; gap:24px; font-size:40px; font-weight:700; font-variant-numeric:tabular-nums; }
   .counts small { display:block; font-size:13px; font-weight:500; color:var(--dim); }
+  .counts .bfpsbox { margin-left:auto; text-align:right; }
+  .counts .bfpsbox span { font-size:64px; color:#ffd23c; line-height:1; }
   #prompt { grid-column:1 / -1; border-radius:10px; padding:22px; text-align:center; background:var(--panel); }
   #prompt .msg { font-size:clamp(28px, 5vw, 56px); font-weight:800; letter-spacing:.01em; }
   #prompt .cd { font-size:clamp(40px, 8vw, 96px); font-weight:800; font-variant-numeric:tabular-nums; }
@@ -74,6 +76,8 @@
         <div><small>in</small><span id="cin">–</span></div>
         <div><small>out</small><span id="cout">–</span></div>
         <div><small>visible</small><span id="cvis">–</span></div>
+        <div class="bfpsbox"><small>Board FPS</small><span id="rtcfps">–</span>
+          <small id="rtcsub">needs live firmware</small></div>
       </div>
       <div class="row" style="margin-top:8px">
         <button class="ghost" id="reset">Reset counts</button>
@@ -208,6 +212,14 @@ async function tick() {
     }
     $("cin").textContent = st.in ?? "–"; $("cout").textContent = st.out ?? "–";
     $("cvis").textContent = st.visible ?? "–";
+    if (st.rtc_fps != null) {
+      $("rtcfps").textContent = st.rtc_fps.toFixed(1);
+      $("rtcsub").textContent = `inference ${st.inf_ms} ms · latency ${st.lat_ms} ms`
+        + (st.cam_fps ? ` · camera ${st.cam_fps} fps` : "");
+    } else {
+      $("rtcfps").textContent = "–";
+      $("rtcsub").textContent = st.rtc_frames ? "board stopped?" : "needs live firmware (EG_T lines)";
+    }
     const stale = st.seq === 0 || (st.streaming && st.age > 4);
     $("stale").style.display = stale ? "flex" : "none";
     $("stale").textContent = st.seq === 0 ? "No frame yet: " + st.spis : "Frame is " + st.age + " s old: " + st.spis;

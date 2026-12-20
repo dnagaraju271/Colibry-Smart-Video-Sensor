@@ -12,6 +12,39 @@ The nRF repeats the advertisement every 300 ms (always: the vendor app never
 uses its 1.8 s interval), so a change shows on the page within ~1–2 s.
 Low-power firmware (`lp=5`) advertises only for 2 s after each message and
 sends a heartbeat every 30 s: start the receiver with `--heartbeat 30`.
+The continuous-advertising firmware (`edgeguard_lp5_cont_*.bin`, `make ... ble=cont`) advertises every
+300 ms all the time, updates the payload at once on each count change and sends a heartbeat every 1 s:
+use the default `--heartbeat 2` ("no heartbeat" after 5 s).
+
+macOS reports a device's adverts for only ~5 s after a scan starts, and restarting the same
+scanner does not reset that. So on macOS the receiver builds a **fresh scanner every 1.5 s**
+(`--scan-cycle`), starts it with AllowDuplicates, then stops the previous one: the scans overlap
+and one is always running. App Nap is switched off for the process, so this keeps working with
+Safari in front. Every advert is printed (`HH:MM:SS.mmm ADV +0.31s seq=.. new|rep s#<scanner>`,
+`--quiet` = off), and the page shows **Last advert** (s ago), **Max gap · last min**,
+**Adverts / s** and **Max gap · whole run** (red above 2 s).
+
+## Connection mode (default since 2026-12-18)
+
+The receiver connects to the board and subscribes to notifications. The nRF app
+(`components_drivers/NRF52832/APP_COMMON_MODULES/src/ble/ble_funcs.c`) has one vendor service,
+`3cee0003-b206-de4e-78f1-4cf912a7ce51`, with one characteristic, `3cee0101-b206-de4e-78f1-4cf912a7ce51`
+("demo data": 8 bytes, read + notify, no write). For every SPI bridge packet (opcode `0x9B`) it
+sets that value and notifies it. So a notification carries the same 8 bytes as the advert:
+`0x54AC` counts and `0x54AD` VBAT. **No firmware change is needed on either chip:** with `ble=cont`
+the Colibry sends counts every 1 s and on each change.
+
+- Scanning is used only to find `ColibryNPU`. Its adverts count as data until the connection is up.
+- The receiver reconnects when the link drops, or when no notification arrives for `--reconnect-after`
+  seconds (default 15).
+- Page states: **connected** (with how long), **reconnecting…**, **searching for board…**. The red
+  **connected · no data** shows only after 5 s without data while connected.
+- Console lines: `NTF +1.00s seq=..` for each notification, `CONNECTED`, `DISCONNECTED (reason)`, and a
+  summary every 30 s.
+- While connected, the nRF does **not advertise**: its app allows one connection as a peripheral only.
+  Phones and nRF Connect don't see the board until the Mac disconnects.
+- `--mode scan` gives the old adverts-only receiver. `--address` picks one board (on macOS a bleak UUID,
+  not the MAC).
 
 ## Copy and run (on the Mac)
 
@@ -50,7 +83,7 @@ file, so it can be restarted during a long test. **Use a new file per battery
 test**, e.g.:
 
 ```bash
-python3 edgeguard_ble_web.py --heartbeat 30 --vbat-log lipo_<capacity>_$(date +%Y%m%d).csv --cutoff 3300
+python3 edgeguard_ble_web.py --heartbeat 2 --vbat-log lipo_<capacity>_$(date +%Y%m%d).csv --cutoff 3300
 ```
 
 - `--cutoff`: "empty" voltage in mV (3300 default, LiPo near empty; 2200 for the CR927 coin cell,

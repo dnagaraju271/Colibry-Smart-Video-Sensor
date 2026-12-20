@@ -44,7 +44,7 @@
 #else
 #define EG_TICK_MS EG_SLEEP_WAKE_MS
 #endif
-#define EG_LP_TIMING (EG_LOW_POWER > 0 && !EG_QUIET)   /* EG_LP lines in lp_uart builds */
+#define EG_LP_TIMING ((EG_LOW_POWER > 0 || EG_LIVE_TIMING) && !EG_QUIET)   /* EG_LP lines in lp_uart and live builds */
 
 #if EG_MODE != EG_MODE_RUN          /* the background gate only runs with the tracker */
 #undef EG_BG_ENABLE
@@ -377,7 +377,7 @@ static void hex_dump(const char *tag, volatile const uint8_t *p, uint32_t n) {
 
 /* BLE beacon (nRF52832 SPI bridge -> manufacturer data, company 0xABAA).
  * 8 payload bytes (nRF app maximum): id(2) seq(1) in(2) out(2) visible(1).
- * why: 'B' boot, 'C' crossing, 'H' heartbeat, 'R' count reset.
+ * why: 'B' boot, 'C' crossing, 'H' heartbeat, 'R' count reset, 'S' visible changed (ble=cont).
  * lp>=4 times the heartbeat in RTC ticks (the frame rate changes);
  * lp>=5 advertises only EG_LP_BLE_BURST_MS after each message. */
 static uint32_t frames_since_ble = 0;
@@ -387,6 +387,18 @@ static uint32_t ble_last_tick = 0;
 #if EG_LP(5)
 static uint8_t ble_adv_on = 0;
 static uint32_t ble_adv_tick = 0;
+#endif
+
+#if EG_BLE_CONTINUOUS && EG_BLE_ENABLE
+/* Continuous advertising (make ... ble=cont): timing on the RTC counter
+ * (EG_LF_HZ), so it doesn't depend on the frame rate or the 1 s tick. */
+#define EG_RTC_CNT()   (colibryRTC->rtc_cnt_val_get())
+#define EG_RTC_MS(ms)  ((uint32_t)(((uint64_t)EG_LF_HZ * (ms)) / 1000u))
+static uint32_t cont_last_send = 0;  /* last counts payload */
+static uint32_t cont_last_vbat = 0;  /* last VBAT request */
+static uint32_t cont_vbat_at = 0;    /* when the pending VBAT reading was taken */
+static uint8_t cont_last_vis = 0;
+static uint8_t ble_vbat_req = 0;     /* next counts message reads VBAT */
 #endif
 
 static void ble_opcode(uint8_t op) {
@@ -435,7 +447,12 @@ static void ble_send_counts(char why) {
   uint32_t in = eg.count_in, out = eg.count_out;
   uint8_t vis = eg_visible_people(&eg);
 #if EG_BLE_VBAT
+#if EG_BLE_CONTINUOUS
+  const uint8_t want_vbat = (why == 'B' || ble_vbat_req);
+  ble_vbat_req = 0;
+#else
   const uint8_t want_vbat = (why == 'H' || why == 'B');
+#endif
   if (want_vbat) {
     ble_opcode(APP_SPI_GET_VBAT_OPCODE); /* result comes back in the next exchange */
     colibrySCU->delay_ms(10);          /* let the nRF sample and release its SPIS buffer */
@@ -459,6 +476,14 @@ static void ble_send_counts(char why) {
     vbat_pending = 1;
   }
   if (vbat_pending) vbat_tick = eg_rtc_ticks; /* a crossing delays VBAT: it keeps its airtime */
+#if EG_BLE_CONTINUOUS
+  if (vbat_pending) cont_vbat_at = EG_RTC_CNT();
+  if (want_vbat) cont_last_vbat = EG_RTC_CNT();
+#endif
+#endif
+#if EG_BLE_CONTINUOUS
+  cont_last_send = EG_RTC_CNT();
+  cont_last_vis = vis;
 #endif
 #if EG_LP(5)
   if (!ble_adv_on) {
@@ -482,7 +507,25 @@ static void ble_send_counts(char why) {
 
 /* Once per frame (processed or skipped): send on a crossing, else heartbeat. */
 static void ble_frame_tick(uint8_t crossed) {
-#if EG_LP(4)
+#if EG_BLE_CONTINUOUS && EG_BLE_ENABLE
+  /* Advertising never stops (started by the boot message): only the payload
+   * changes. Count change -> at once; visible change -> at most once per
+   * advert; else a heartbeat every EG_BLE_CONT_HEARTBEAT_MS. */
+  const uint32_t now = EG_RTC_CNT();
+  const uint32_t since = now - cont_last_send;
+  if (crossed) ble_send_counts('C');
+  else if (eg_visible_people(&eg) != cont_last_vis && since >= EG_RTC_MS(EG_BLE_CONT_MIN_GAP_MS))
+    ble_send_counts('S');
+  else if (since >= EG_RTC_MS(EG_BLE_CONT_HEARTBEAT_MS)) {
+#if EG_BLE_VBAT
+    if (now - cont_last_vbat >= EG_RTC_MS(EG_BLE_CONT_VBAT_MS)) ble_vbat_req = 1;
+#endif
+    ble_send_counts('H');
+  }
+#if EG_BLE_VBAT
+  if (vbat_pending && EG_RTC_CNT() - cont_vbat_at >= EG_RTC_MS(EG_BLE_CONT_VBAT_DELAY_MS)) ble_send_vbat();
+#endif
+#elif EG_LP(4)
   const uint32_t hb_ms = EG_LP(5) ? EG_LP_BLE_HEARTBEAT_MS : EG_BLE_HEARTBEAT_MS;
   if (crossed) ble_send_counts('C');
   else if ((eg_rtc_ticks - ble_last_tick) * EG_TICK_MS >= hb_ms) ble_send_counts('H');
@@ -579,6 +622,16 @@ static void __attribute__((unused)) postprocess_and_report(void) {
 #endif
 #if EG_LP_TIMING
   lps_post += RTC_NOW() - lpt_inf1;  /* post-processing compute, before the prints */
+#if EG_LIVE_TIMING
+  {
+    /* EG_T <frame> t=<RTC count> inf=<us> lat=<us>: one line per processed
+     * frame; live_web takes the Board FPS from t (board clock, EG_LF_HZ). */
+    uint32_t now = RTC_NOW();
+    printf("EG_T %u t=%u inf=%u lat=%u\n", (unsigned)eg.frame_index, (unsigned)now,
+           (unsigned)((uint64_t)(lpt_inf1 - lpt_inf0) * 1000000u / EG_LF_HZ),
+           (unsigned)((uint64_t)(now - lpt_land) * 1000000u / EG_LF_HZ));
+  }
+#endif
   /* EG_LAT <frame> land_to_count=<ms> wake_to_count=<ms> inf=<ms> in=<n> out=<n>:
    * on each counted crossing, the time from the frame landing in NNPA memory
    * ("captured") and from the wake on its exposure pin to the count update.
@@ -652,6 +705,12 @@ int main() {
   board_init_cfg.spis_dma_channel = EG_SPIS_DMA_CHANNEL;
   board_init_cfg.spim0_csn_margin = 300;
   colibryBoard.global_init(board_init_cfg);
+#if EG_UART_BAUD
+  printf("EG_UART switching to %u baud\n", (unsigned)EG_UART_BAUD);
+  printf_flush();
+  colibryUART->set_baudrate(colibrySCU->get_apb_clk_freq(), EG_UART_BAUD, 0);
+  printf("EG_UART %u baud\n", (unsigned)EG_UART_BAUD);
+#endif
 
 #if EG_LP(4)
 #if EG_NO_INFER
@@ -969,7 +1028,8 @@ int main() {
       while (colibrySCU->regmap->scu_core_msg_0.word == MSG_READ_REGISTER) {
         colibrySCU->delay_ms(10);
       }
-      if (colibrySCU->regmap->scu_core_msg_0.word == MSG_WAIT_IMAGE_COPY) {
+      if (colibrySCU->regmap->scu_core_msg_0.word == MSG_WAIT_IMAGE_COPY
+          && (EG_PREVIEW_EVERY <= 1 || (eg.frame_index % EG_PREVIEW_EVERY) == 0)) {
         /* EdgeGuard preview: copy, publish, don't wait (see app_messages) */
         const volatile uint32_t *src = (const volatile uint32_t *)nnpa_input_ptr();
         uint32_t i;
