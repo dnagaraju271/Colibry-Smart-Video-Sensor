@@ -1,0 +1,14 @@
+# Python 3.12 (aidge_export_colibry supports 3.10-3.12)
+# Official ASYGN/Eclipse AIDGE export for the ColibryNPU, at the commit used for the results.
+# It pulls aidge-core / backend-cpu / onnx / quantization 0.10.0.post3 and colibry-npu 0.1.2.
+aidge_export_colibry @ git+https://gitlab.eclipse.org/eclipse/aidge/aidge_export_colibry.git@162a4c7
+tensorflow==2.18.1
+tf-keras==2.18.0
+onnx==1.17.0
+numpy==1.26.4
+pillow
+h5py
+matplotlib
+jupyter
+nbconvert
+ipykernel
