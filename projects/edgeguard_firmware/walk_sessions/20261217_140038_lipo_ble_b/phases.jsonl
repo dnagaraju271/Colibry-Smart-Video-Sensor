@@ -1,0 +1,3 @@
+{"t": 1797512438.3283398, "event": "test_start", "script": []}
+{"t": 1797512439.427242, "event": "board_not_answering"}
+{"t": 1797512469.723964, "event": "test_end"}
