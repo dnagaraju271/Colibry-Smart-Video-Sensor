@@ -61,6 +61,10 @@
     <div class="card"><div class="label">Last update</div><div id="age" class="num">–</div></div>
     <div class="card"><div class="label">Link · max gap 1 min</div><div id="gap" class="num">–</div></div>
   </div>
+  <div class="small">
+    <div class="card" style="grid-column:span 2"><div class="label">Board FPS · last ~30 s (ble_fps=1 firmware)</div>
+      <div id="fps" class="num">–</div><div class="sub" id="fpssub">every 30 s, in the battery message</div></div>
+  </div>
 
   <h2>Power</h2>
   <div class="card">
@@ -114,6 +118,9 @@ async function poll() {
     $("age").classList.toggle("bad", age != null && age > 3);
     set("gap", s.adv_max_gap == null ? "–" : s.adv_max_gap.toFixed(1) + " s");
     $("gap").classList.toggle("bad", s.adv_max_gap != null && s.adv_max_gap > 3);
+    set("fps", s.board_fps == null ? "–" : s.board_fps.toFixed(2));
+    set("fpssub", s.board_fps_age == null ? "every 30 s, in the battery message"
+                                           : `updated ${Math.round(s.board_fps_age)} s ago`);
     const [text, cls] = LINK[s.link] || ["searching", "waiting"];
     const l = $("link"); l.className = "pill " + cls; l.textContent = text;
   } catch (err) {

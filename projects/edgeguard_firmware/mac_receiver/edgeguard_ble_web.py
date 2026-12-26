@@ -39,6 +39,11 @@ every heartbeat (burst firmware) or every 30 s (ble=cont), the board sends a sec
 
     id(2) = 0x54AD | seq(1) | vbat_mv(2) | adc(2, signed) | why(1, 'H'/'B')
 
+Firmware built with ble_fps=1 sends why 'h'/'b' (lower case) instead: then the
+adc field is the board's processed frame rate x100 since the previous VBAT
+message (~30 s, board clock), shown on the page as "Board FPS"; the voltage is
+the board's own vbat_mv.
+
 seq is the seq of the counts message it belongs to. Each new reading goes to
 a separate CSV (--vbat-log) and onto the voltage plot on the page. The plot
 and the battery-life estimate reload that CSV on start, so the receiver can
@@ -190,6 +195,8 @@ class State:
         # Battery voltage
         self.cutoff_mv, self.fit_hours, self.vbat_scale = cutoff_mv, fit_hours, vbat_scale
         self.vbat = None              # last reading: dict
+        self.board_fps = None         # ble_fps=1 firmware: processed fps over the last ~30 s
+        self.board_fps_t = None
         self.vbat_key = None          # (seq, adc) of the last reading, to drop repeats
         self.vbat_hist = []           # [(unix time, mV after --vbat-scale)]
         self.vbat_msgs = 0
@@ -333,6 +340,10 @@ class State:
             if (seq, adc) == self.vbat_key:
                 return None           # repeat of the same advertisement
             self.vbat_key = (seq, adc)
+            if why in ("b", "h"):        # ble_fps=1: adc carries fps x100
+                if adc > 0:
+                    self.board_fps, self.board_fps_t = adc / 100.0, now
+                why, adc = why.upper(), 0
             # Below VBAT_MIN_VALID_MV the board could not run (EXT_VBAT min 2.0 V): the nRF
             # sampled ~0 V (divider not settled/enabled), not the battery. Board log
             # 2026-12-10: adc -11..+2 with a fresh CR927.
@@ -345,7 +356,8 @@ class State:
             if why == "B" and self.vbat_hist:
                 self._note_restart(now, "boot VBAT", seq)
             self.vbat = {"t": now, "seq": seq, "mv": mv, "board_mv": board_mv,
-                         "adc": adc, "why": why, "rssi": rssi, "valid": valid}
+                         "adc": adc, "why": why, "rssi": rssi, "valid": valid,
+                         "board_fps": self.board_fps}
             self.vbat_msgs += 1
             if valid:
                 self.vbat_hist.append((now, mv))
@@ -452,6 +464,8 @@ class State:
                     "seq_gaps": self.seq_gaps, "gaps": self.gaps, "events": self.events,
                     "heartbeat_s": self.heartbeat_s, "uptime": now - self.started,
                     "now": now, "vbat": self.vbat, "vbat_msgs": self.vbat_msgs,
+                    "board_fps": self.board_fps,
+                    "board_fps_age": None if self.board_fps_t is None else now - self.board_fps_t,
                     "vbat_invalid": self.vbat_invalid,
                     "vbat_summary": self.vbat_summary(), "cutoff_mv": self.cutoff_mv,
                     "fit_hours": self.fit_hours, "vbat_scale": self.vbat_scale,
@@ -590,8 +604,9 @@ def print_event(ev):
 def print_vbat(v):
     ts = time.strftime("%H:%M:%S", time.localtime(v["t"]))
     mv = f"{v['mv']:.0f} mV" if v["valid"] else "INVALID (~0 V at the nRF pin)"
+    fps = f"  board_fps={v['board_fps']:.2f}" if v.get("board_fps") is not None else ""
     print(f"{ts}  VBAT={mv}  adc={v['adc']}  seq={v['seq']:<3} "
-          f"rssi={v['rssi']}  [{v['why']}]", flush=True)
+          f"rssi={v['rssi']}  [{v['why']}]{fps}", flush=True)
 
 
 def ts_ms(t):

@@ -82,6 +82,19 @@ endif
 ifneq ($(idle_fps),)
 CFLAGS += -DEG_LP_IDLE_FPS=$(idle_fps)
 endif
+# expo_cap_us=N: camera auto-exposure ceiling N us (PAG7920LT R_AE_MaxExpo; default:
+# the SDK's 65.8 ms at every rate). expo_cap_active=0: cap only at the idle rate.
+# ble_fps=1: the VBAT message (every 30 s with ble=cont) carries the processed fps x100
+# in its adc field (why 'b'/'h'); mac_receiver shows it as "Board FPS"
+ifeq ($(ble_fps),1)
+CFLAGS += -DEG_BLE_FPS=1
+endif
+ifneq ($(expo_cap_us),)
+CFLAGS += -DEG_CAM_MAX_EXPO_US=$(expo_cap_us)
+endif
+ifneq ($(expo_cap_active),)
+CFLAGS += -DEG_CAM_EXPO_CAP_ACTIVE=$(expo_cap_active)
+endif
 
 ifeq ($(mode),bgtest)
 # Background-model unit test on the board's CPU (prints EG_BGTEST PASSED/FAILED)

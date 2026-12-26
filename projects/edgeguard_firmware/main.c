@@ -145,6 +145,66 @@ static eg_bg_t bgm;                 /* background model (eg_bg.c) */
 static uint8_t bg_sampled;          /* bgm.cur holds the current, uncut frame */
 #endif
 static uint8_t eg_fps = EG_VIDEO_FPS;
+
+/* Processed frames (inference ran), for the FPS report in the VBAT message
+ * (make ... ble_fps=1, EG_BLE_FPS, 2026-12-20). */
+#ifndef EG_BLE_FPS
+#define EG_BLE_FPS 0
+#endif
+#if EG_BLE_FPS
+static uint32_t eg_proc_frames;
+#endif
+
+/* Camera exposure cap (make ... expo_cap_us=N, 2026-12-20).
+ * PAG7920LT auto-exposure ceiling R_AE_MaxExpo = bank 4, regs 0x48..0x4B (LSB
+ * first), in the frame-time unit (1/12 us: the SDK writes frame_time =
+ * 12000000 / fps). Register map from OpenMV's pag7920 driver (MIT,
+ * github.com/openmv/openmv drivers/sensors/pag7920.h), which sets it to
+ * frame_time - 10000. The SDK's QVGA table leaves it at 790000 = 65.8 ms (the
+ * 15 fps frame time - 10000) and startVideoMode() never changes it, so without
+ * a cap the AE may expose up to 65.8 ms at any frame rate. With the cap the AE
+ * keeps exposures <= N us and makes up with gain (max gain unchanged, 0x3A0).
+ * EG_CAM_EXPO_CAP_ACTIVE 0: cap only at the idle rate (SDK ceiling when active). */
+#ifdef EG_CAM_MAX_EXPO_US
+#ifndef EG_CAM_EXPO_CAP_ACTIVE
+#define EG_CAM_EXPO_CAP_ACTIVE 1
+#endif
+#define EG_PAG_AE_MAX_EXPO_DEFAULT 790000u
+static uint32_t eg_expo_max_set;                 /* last value written (frame-time units) */
+static void cam_write_max_expo(uint32_t v) {
+  if (colibryBoard.camera_model != PAG7920LT) return;
+  if (v < 240u) v = 240u;                        /* AE min exposure in the SDK table */
+  if (v > EG_PAG_AE_MAX_EXPO_DEFAULT) v = EG_PAG_AE_MAX_EXPO_DEFAULT;
+  colibryBoard.cameraPAG7920LT.writeRegister(0xEF, 0x04);           /* bank 4 */
+  colibryBoard.cameraPAG7920LT.writeRegister(0x48, (uint8_t)(v & 0xFF));
+  colibryBoard.cameraPAG7920LT.writeRegister(0x49, (uint8_t)((v >> 8) & 0xFF));
+  colibryBoard.cameraPAG7920LT.writeRegister(0x4A, (uint8_t)((v >> 16) & 0xFF));
+  colibryBoard.cameraPAG7920LT.writeRegister(0x4B, (uint8_t)((v >> 24) & 0xFF));
+  colibryBoard.cameraPAG7920LT.writeRegister(0xEF, 0x00);           /* bank 0 */
+  colibryBoard.cameraPAG7920LT.writeRegister(0xEB, 0x80);           /* update flag */
+  eg_expo_max_set = v;
+}
+/* Call after every startVideoMode(): cap for this frame rate. */
+static void cam_apply_expo_cap(void) {
+  uint32_t v = (uint32_t)EG_CAM_MAX_EXPO_US * 12u;
+#if EG_LOW_POWER >= 4 && !EG_CAM_EXPO_CAP_ACTIVE
+  if (eg_fps != EG_LP_IDLE_FPS) v = EG_PAG_AE_MAX_EXPO_DEFAULT;
+#endif
+  cam_write_max_expo(v);
+}
+/* Exposure the AE is using now, us (Reg_ExpPxclkNum, bank 4 0xA7..0xAA). */
+static uint32_t cam_read_expo_us(void) {
+  uint32_t v = 0; int i;
+  if (colibryBoard.camera_model != PAG7920LT) return 0;
+  colibryBoard.cameraPAG7920LT.writeRegister(0xEF, 0x04);
+  for (i = 3; i >= 0; i--) v = (v << 8) | colibryBoard.cameraPAG7920LT.readRegister((uint8_t)(0xA7 + i));
+  colibryBoard.cameraPAG7920LT.writeRegister(0xEF, 0x00);
+  return (v & 0x0FFFFFFFu) / 12u;
+}
+#define CAM_APPLY_EXPO_CAP() cam_apply_expo_cap()
+#else
+#define CAM_APPLY_EXPO_CAP() do { } while (0)
+#endif
 static uint32_t eg_heartbeat_frames = 1;
 
 #if !EG_LP(2)
@@ -340,6 +400,7 @@ static void __attribute__((unused)) handle_pc_commands(void) {
   else if ((c & 0xFFFFFF00u) == EG_CMD_SET_FPS && (c & 0xFF) >= 1 && (c & 0xFF) <= 30) {
     eg_fps = (uint8_t)(c & 0xFF);
     colibryBoard.startVideoMode(eg_fps);
+    CAM_APPLY_EXPO_CAP();
     apply_fps();
     printf("EG_FPS_SET %u static=%u missed=%u\n", (unsigned)eg_fps,
            (unsigned)eg.cfg.static_frames, (unsigned)eg.cfg.max_missed);
@@ -422,6 +483,22 @@ static uint16_t vbat_mv_from_adc(int16_t adc) {
 static void ble_send_vbat(void) {
   uint16_t mv = vbat_mv_from_adc(vbat_adc);
   uint16_t raw = (uint16_t)vbat_adc;
+#if EG_BLE_FPS
+  uint8_t why_byte = (uint8_t)vbat_why;
+  /* ble_fps=1: the adc field carries the processed frame rate x100 since the
+   * previous VBAT message (board RTC), and 'why' is lower case ('b'/'h') so the
+   * receiver knows. The first message after boot reports 0 (no window yet). */
+  {
+    static uint32_t f0 = 0, t0 = 0;
+    static uint8_t have_t0 = 0;
+    uint32_t t = colibryRTC->rtc_cnt_val_get(), dt = t - t0, fps100 = 0;
+    if (have_t0 && dt > 0)
+      fps100 = (uint32_t)(((uint64_t)(eg_proc_frames - f0) * 100u * EG_LF_HZ) / dt);
+    f0 = eg_proc_frames; t0 = t; have_t0 = 1;
+    raw = (uint16_t)(fps100 > 32767u ? 32767u : fps100);
+    if (why_byte >= 'A' && why_byte <= 'Z') why_byte = (uint8_t)(why_byte + 32);
+  }
+#endif
   colibryBoard.spim0_tx_buff[0] = APP_SPI_RF_BRIDGE_OPCODE;
   colibryBoard.spim0_tx_buff[1] = EG_BLE_VBAT_ID & 0xFF;
   colibryBoard.spim0_tx_buff[2] = (EG_BLE_VBAT_ID >> 8) & 0xFF;
@@ -430,7 +507,11 @@ static void ble_send_vbat(void) {
   colibryBoard.spim0_tx_buff[5] = (mv >> 8) & 0xFF;
   colibryBoard.spim0_tx_buff[6] = raw & 0xFF;
   colibryBoard.spim0_tx_buff[7] = (raw >> 8) & 0xFF;
+#if EG_BLE_FPS
+  colibryBoard.spim0_tx_buff[8] = why_byte;
+#else
   colibryBoard.spim0_tx_buff[8] = (uint8_t)vbat_why;
+#endif
   colibryBoard.spim0_exchange(9);
 #if EG_LP(5)
   ble_adv_tick = eg_rtc_ticks;       /* the VBAT message gets a full burst too */
@@ -557,6 +638,7 @@ static void ble_frame_tick(uint8_t crossed) {
 static void set_fps(uint8_t fps) {
   eg_fps = fps;
   colibryBoard.startVideoMode(eg_fps);
+  CAM_APPLY_EXPO_CAP();
   apply_fps();
   printf("EG_LP_FPS %u frame=%u\n", (unsigned)eg_fps, (unsigned)eg.frame_index);
   printf_flush();
@@ -893,6 +975,7 @@ int main() {
   printf("EG_DIAG A camif_cnt=%u\n", (unsigned)CAMIF_reg->camif_img_count.fields.img_count);
   printf_flush();
   colibryBoard.startVideoMode(eg_fps);
+  CAM_APPLY_EXPO_CAP();
   printf("EG_DIAG B after startVideoMode\n");
   printf_flush();
 
@@ -1143,6 +1226,9 @@ int main() {
                (unsigned)means[3], (unsigned)st_wake_to, (unsigned)eg_rtc_ticks);
         printf_flush();
       }
+#if EG_BLE_FPS
+      if (!skip_frame) eg_proc_frames++;
+#endif
 #if EG_LP(4)
       if (!skip_frame) adapt_fps();
 #endif
@@ -1171,6 +1257,10 @@ int main() {
                (unsigned)((uint64_t)lps_inf * 100000u / EG_LF_HZ), (unsigned)((uint64_t)lps_post * 100000u / EG_LF_HZ),
                (unsigned)((uint64_t)(RTC_NOW() - lps_t0) * 1000u / EG_LF_HZ));
         lps_n = lps_read = lps_inf = lps_post = 0;
+#ifdef EG_CAM_MAX_EXPO_US
+        printf("EG_EXPO now=%u cap=%u fps=%u\n", (unsigned)cam_read_expo_us(),
+               (unsigned)(eg_expo_max_set / 12u), (unsigned)eg_fps);
+#endif
         printf_flush();               /* before the next sleep stops the UART clock */
       }
 #endif
