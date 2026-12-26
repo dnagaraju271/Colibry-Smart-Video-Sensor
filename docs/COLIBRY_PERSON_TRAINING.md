@@ -1,7 +1,7 @@
 # Training a compact Colibry person detector
 
 This training entry point produces a small, hardware-oriented grid detector for
-the project's **160-pixel-wide × 128-pixel-high** grayscale input. It is not the
+the project's **160-pixel-wide × 120-pixel-high** grayscale input. It is not the
 original YOLOv8 architecture. The original YOLO model can provide optional
 training-only pseudo boxes, and should remain the accuracy reference.
 
@@ -19,7 +19,7 @@ processed/
     val/
 ```
 
-Images must already be 160 × 128 pixels (width × height). They are converted
+Images must already be 160 × 120 pixels (width × height). They are converted
 to grayscale and normalized to [0, 1]. Labels use standard YOLO text format:
 `class_id center_x center_y width height`, normalized to [0, 1], with class
 `0` representing a person. Include an empty `.txt` file for every image with
@@ -49,9 +49,9 @@ pseudo people to a known-empty image. Validation does not use pseudo boxes.
 
 Check the printed contract before training:
 
-- Keras input: `(N, 128, 160, 1)` (height, width, channel order).
-- Image dimensions: **160 wide × 128 high**.
-- Grid output: `(N, 32, 40, 5)`.
+- Keras input: `(N, 120, 160, 1)` (height, width, channel order).
+- Image dimensions: **160 wide × 120 high**.
+- Grid output: `(N, 30, 40, 5)` (30 rows × 40 columns, stride 4; 5 values per cell: objectness, x, y, width, height).
 - Known-empty image count and pseudo-label count.
 - Ground-truth/label alignment and all image dimensions.
 
