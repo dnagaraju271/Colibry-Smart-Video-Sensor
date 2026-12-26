@@ -177,7 +177,7 @@ On 2026-11-18 the following was demonstrated on the physical EvalboardTiny:
 - One-person image predicted 1_person; two-person predicted 1_person; three-person predicted 2_person. Thus only 1/3 examples matched their labels.
 - Raw uint8 outputs differed slightly between host and board; max absolute difference was 11 output levels. Class argmax agreed for the three samples.
 
-This proves the limited hardware inference path, not useful model accuracy. Exact board raw outputs and hashes are recorded in `docs/SESSION_HANDOFF_2026-11-18.md`.
+This proves the limited hardware inference path, not useful model accuracy.
 
 ### Build the SRAM-only firmware
 
