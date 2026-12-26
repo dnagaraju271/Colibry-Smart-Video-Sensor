@@ -1,0 +1,7 @@
+{"t": 1797523096.4936373, "event": "counts_reset_sent", "taken": true}
+{"t": 1797523766.7624543, "event": "counts_reset_sent", "taken": true}
+{"t": 1797525652.646394, "event": "test_start", "script": [["STAND OUT OF VIEW", 20, "empty", [0, 0]], ["GET READY: stand on YOUR LEFT side, just out of view", 10, "prep", null], ["WALK LEFT -> RIGHT NOW (1/3)", 12, "walk_lr", [1, 0]], ["WAIT on your right, out of view", 8, "wait", [0, 0]], ["WALK RIGHT -> LEFT NOW (1/3)", 12, "walk_rl", [0, 1]], ["WAIT on your left, out of view", 8, "wait", [0, 0]], ["WALK LEFT -> RIGHT NOW (2/3)", 12, "walk_lr", [1, 0]], ["WAIT on your right, out of view", 8, "wait", [0, 0]], ["WALK RIGHT -> LEFT NOW (2/3)", 12, "walk_rl", [0, 1]], ["WAIT on your left, out of view", 8, "wait", [0, 0]], ["WALK LEFT -> RIGHT NOW (3/3)", 12, "walk_lr", [1, 0]], ["WAIT on your right, out of view", 8, "wait", [0, 0]], ["WALK RIGHT -> LEFT NOW (3/3)", 12, "walk_rl", [0, 1]], ["WAIT on your left, out of view", 8, "wait", [0, 0]], ["GET READY: go to a seat in view", 15, "prep", null], ["SIT IN VIEW, DON'T MOVE", 30, "sit", [0, 0]], ["LEAVE VIEW", 10, "leave", null], ["STAND OUT OF VIEW (final check)", 15, "empty", [0, 0]]]}
+{"t": 1797525652.7304301, "event": "counts_reset_sent", "taken": true}
+{"t": 1797525657.6922624, "event": "phase", "index": 0, "prompt": "STAND OUT OF VIEW", "kind": "empty", "seconds": 20, "expected": [0, 0]}
+{"t": 1797525667.4346712, "event": "test_aborted"}
+{"t": 1797525904.2295027, "event": "counts_reset_sent", "taken": true}

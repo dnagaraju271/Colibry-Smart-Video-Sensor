@@ -1,0 +1,204 @@
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+[34;1m*** INFO: Colibry NPU compiler version: 0.1.2[0m
+[34;1m*** INFO: TensorFlow version: 2.18.1[0m
+Node(name='', optype='PadConvDwAct', parents: [1, 0, 0, 0, 1, 1], children: [[1]])[[94mNOTICE[0m] -  === QUANT PTQ 0.3.0 === 
+[[94mNOTICE[0m] -  Preparing the network for the PTQ ... 
+[[94mNOTICE[0m] -  Applying the Cross-Layer Equalization ... 
+[[94mNOTICE[0m] -  Inserting the scaling nodes ...
+[[94mNOTICE[0m] -  Normalizing the parameters ...
+[[94mNOTICE[0m] -  Computing the value ranges ...
+[[94mNOTICE[0m] -  Optimizing the clipping values ...
+[[94mNOTICE[0m] -  Normalizing the activations ...
+[[94mNOTICE[0m] -  Quantizing the normalized network ...
+[[94mNOTICE[0m] -  Performing dequantization ...
+[[94mNOTICE[0m] -  Casting the network to the correct target type ...
+[[94mNOTICE[0m] -  Network is quantized !
+[[94mNOTICE[0m] - Generated memory management info at: /home/nagaraju/edgeguard_data/aidge_work/official_export/stats/memory_info.png
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[94mNOTICE[0m] - QConv weights fallback: recomputing quantized weights from float weights with
+[[94mNOTICE[0m]   scaling_factor_weights=143.94131469726562
+[[94mNOTICE[0m] - QConv biases fallback: recomputing quantized biases from float biases with
+[[94mNOTICE[0m]   scaling_factor_bias=18280.546875
+[[94mNOTICE[0m] - QConvDw weights fallback: recomputing quantized weights with
+[[94mNOTICE[0m]   scaling_factor_weights=143.81724548339844
+[[94mNOTICE[0m] - QConvDw biases fallback: recomputing quantized biases with
+[[94mNOTICE[0m]   scaling_factor_bias=5647.67919921875
+[[94mNOTICE[0m] - QConv weights fallback: recomputing quantized weights from float weights with
+[[94mNOTICE[0m]   scaling_factor_weights=143.81724548339844
+[[94mNOTICE[0m] - QConv biases fallback: recomputing quantized biases from float biases with
+[[94mNOTICE[0m]   scaling_factor_bias=5119.66552734375
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[94mNOTICE[0m] - QConvDw weights fallback: recomputing quantized weights with
+[[94mNOTICE[0m]   scaling_factor_weights=194.11697387695312
+[[94mNOTICE[0m] - QConvDw biases fallback: recomputing quantized biases with
+[[94mNOTICE[0m]   scaling_factor_bias=8338.033203125
+[[94mNOTICE[0m] - QConv weights fallback: recomputing quantized weights from float weights with
+[[94mNOTICE[0m]   scaling_factor_weights=194.11697387695312
+[[94mNOTICE[0m] - QConv biases fallback: recomputing quantized biases from float biases with
+[[94mNOTICE[0m]   scaling_factor_bias=4817.0927734375
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[94mNOTICE[0m] - QConvDw weights fallback: recomputing quantized weights with
+[[94mNOTICE[0m]   scaling_factor_weights=182.49957275390625
+[[94mNOTICE[0m] - QConvDw biases fallback: recomputing quantized biases with
+[[94mNOTICE[0m]   scaling_factor_bias=6974.4111328125
+[[94mNOTICE[0m] - QConv weights fallback: recomputing quantized weights from float weights with
+[[94mNOTICE[0m]   scaling_factor_weights=182.49957275390625
+[[94mNOTICE[0m] - QConv biases fallback: recomputing quantized biases from float biases with
+[[94mNOTICE[0m]   scaling_factor_bias=2816.578369140625
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[94mNOTICE[0m] - QConvDw weights fallback: recomputing quantized weights with
+[[94mNOTICE[0m]   scaling_factor_weights=177.1072998046875
+[[94mNOTICE[0m] - QConvDw biases fallback: recomputing quantized biases with
+[[94mNOTICE[0m]   scaling_factor_bias=5559.06640625
+[[94mNOTICE[0m] - QConv weights fallback: recomputing quantized weights from float weights with
+[[94mNOTICE[0m]   scaling_factor_weights=177.1072998046875
+[[94mNOTICE[0m] - QConv biases fallback: recomputing quantized biases from float biases with
+[[94mNOTICE[0m]   scaling_factor_bias=5079.5244140625
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[94mNOTICE[0m] - QConvDw weights fallback: recomputing quantized weights with
+[[94mNOTICE[0m]   scaling_factor_weights=201.09278869628906
+[[94mNOTICE[0m] - QConvDw biases fallback: recomputing quantized biases with
+[[94mNOTICE[0m]   scaling_factor_bias=6288.14013671875
+[[94mNOTICE[0m] - QConv weights fallback: recomputing quantized weights from float weights with
+[[94mNOTICE[0m]   scaling_factor_weights=201.09278869628906
+[[94mNOTICE[0m] - QConv biases fallback: recomputing quantized biases from float biases with
+[[94mNOTICE[0m]   scaling_factor_bias=5085.12255859375
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[94mNOTICE[0m] - QConvDw weights fallback: recomputing quantized weights with
+[[94mNOTICE[0m]   scaling_factor_weights=214.41793823242188
+[[94mNOTICE[0m] - QConvDw biases fallback: recomputing quantized biases with
+[[94mNOTICE[0m]   scaling_factor_bias=6879.02392578125
+[[94mNOTICE[0m] - QConv weights fallback: recomputing quantized weights from float weights with
+[[94mNOTICE[0m]   scaling_factor_weights=214.41793823242188
+[[94mNOTICE[0m] - QConv biases fallback: recomputing quantized biases from float biases with
+[[94mNOTICE[0m]   scaling_factor_bias=3660.419[34;1m*** INFO: Running extractor...[0m
+[34;1m*** INFO: The layers supported for Colibry are: Pointwise & Depthwise Convolution , Dense , BatchNormalization, Linear/ReLU Activation, Average/Max/GlobalAverage Pooling , Add layers[0m
+[34;1m*** INFO: Inference requires 7200 data words 8 data buffer.[0m
+[34;1m*** INFO: Parameter sfin=255, offin=0[0m
+[34;1m*** INFO: Configuration scaling_din=2040, offset_din=257[0m
+[34;1m*** INFO: The NNPA model configuration uses 18112 bytes, 1132 words, 2 buffers.[0m
+[34;1m*** INFO: Inference requires 1269976 cycles[0m
+[34;1m*** INFO: Power Consumption (rough estimation, VDD=0.8V): 68.7 uJ per inference[0m
+[34;1m*** INFO: The NNPA model configuation + data fits the Colibry memory constraints[0m
+[34;1m*** INFO: Start Evaluating the NNPA model on VWW Person Classification dataset[0m
+[34;1m*** INFO: Model ID is 0x243B[0m
+[34;1m*** INFO: Writing file /home/nagaraju/edgeguard_data/aidge_work/official_export/dnn/aidge_model_bitstream.nnpa[0m
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[94mNOTICE[0m] - QConvDw weights fallback: recomputing quantized weights with
+[[94mNOTICE[0m]   scaling_factor_weights=220.9779815673828
+[[94mNOTICE[0m] - QConvDw biases fallback: recomputing quantized biases with
+[[94mNOTICE[0m]   scaling_factor_bias=4028.507568359375
+[[94mNOTICE[0m] - QConv weights fallback: recomputing quantized weights from float weights with
+[[94mNOTICE[0m]   scaling_factor_weights=220.9779815673828
+[[94mNOTICE[0m] - QConv biases fallback: recomputing quantized biases from float biases with
+[[94mNOTICE[0m]   scaling_factor_bias=3187.641845703125
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[94mNOTICE[0m] - QConvDw weights fallback: recomputing quantized weights with
+[[94mNOTICE[0m]   scaling_factor_weights=165.44244384765625
+[[94mNOTICE[0m] - QConvDw biases fallback: recomputing quantized biases with
+[[94mNOTICE[0m]   scaling_factor_bias=2962.957763671875
+[[94mNOTICE[0m] - QConv weights fallback: recomputing quantized weights from float weights with
+[[94mNOTICE[0m]   scaling_factor_weights=165.44244384765625
+[[94mNOTICE[0m] - QConv biases fallback: recomputing quantized biases from float biases with
+[[94mNOTICE[0m]   scaling_factor_bias=756.6777954101562
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[94mNOTICE[0m] - QConvDw weights fallback: recomputing quantized weights with
+[[94mNOTICE[0m]   scaling_factor_weights=241.23388671875
+[[94mNOTICE[0m] - QConvDw biases fallback: recomputing quantized biases with
+[[94mNOTICE[0m]   scaling_factor_bias=3113.373779296875
+[[94mNOTICE[0m] - QConv weights fallback: recomputing quantized weights from float weights with
+[[94mNOTICE[0m]   scaling_factor_weights=241.23388671875
+[[94mNOTICE[0m] - QConv biases fallback: recomputing quantized biases from float biases with
+[[94mNOTICE[0m]   scaling_factor_bias=2137.4306640625
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[33mWARNING[0m] - 'attributes()' is deprecated, please use 'annotations()' instead
+[[94mNOTICE[0m] - QConv weights fallback: recomputing quantized weights from float weights with
+[[94mNOTICE[0m]   scaling_factor_weights=265.2380676269531
+[[94mNOTICE[0m] - QConv biases fallback: recomputing quantized biases from float biases with
+[[94mNOTICE[0m]   scaling_factor_bias=2551.417724609375

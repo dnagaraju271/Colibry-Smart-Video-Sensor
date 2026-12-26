@@ -1,0 +1,211 @@
+{
+ "baseline": {
+  "params": {
+   "score": 50,
+   "hyst": 8,
+   "side_ms": 500,
+   "min_travel": 30,
+   "match_dist": 30,
+   "missed_ms": 1500,
+   "static_ms": 5000,
+   "min_hits": 2,
+   "size_gate": 20,
+   "match_iou": 20
+  },
+  "total": {
+   "scored": 61,
+   "correct": 39,
+   "err": 35,
+   "false": 3,
+   "walks_ok": 11,
+   "walks": 31
+  },
+  "per_session": {
+   "20261202_205212": {
+    "scored": 4,
+    "correct": 0,
+    "err": 4,
+    "false": 0,
+    "walks_ok": 0,
+    "walks": 4
+   },
+   "20261202_210509": {
+    "scored": 3,
+    "correct": 0,
+    "err": 5,
+    "false": 0,
+    "walks_ok": 0,
+    "walks": 3
+   },
+   "20261202_212845": {
+    "scored": 5,
+    "correct": 1,
+    "err": 7,
+    "false": 0,
+    "walks_ok": 1,
+    "walks": 5
+   },
+   "20261204_142156": {
+    "scored": 3,
+    "correct": 1,
+    "err": 2,
+    "false": 0,
+    "walks_ok": 0,
+    "walks": 2
+   },
+   "20261204_142307": {
+    "scored": 14,
+    "correct": 10,
+    "err": 6,
+    "false": 3,
+    "walks_ok": 4,
+    "walks": 6
+   },
+   "20261204_143400": {
+    "scored": 14,
+    "correct": 14,
+    "err": 0,
+    "false": 0,
+    "walks_ok": 6,
+    "walks": 6
+   },
+   "20261204_150007": {
+    "scored": 2,
+    "correct": 1,
+    "err": 1,
+    "false": 0,
+    "walks_ok": 0,
+    "walks": 1
+   },
+   "20261207_board_A": {
+    "scored": 16,
+    "correct": 12,
+    "err": 10,
+    "false": 0,
+    "walks_ok": 0,
+    "walks": 4
+   }
+  }
+ },
+ "best": {
+  "params": {
+   "score": 55,
+   "hyst": 12,
+   "side_ms": 750,
+   "min_travel": 20,
+   "match_dist": 30,
+   "missed_ms": 1500,
+   "static_ms": 5000,
+   "min_hits": 2,
+   "size_gate": 20,
+   "match_iou": 20
+  },
+  "total": {
+   "scored": 61,
+   "correct": 40,
+   "err": 31,
+   "false": 2,
+   "walks_ok": 11,
+   "walks": 31
+  },
+  "per_session": {
+   "20261202_205212": {
+    "scored": 4,
+    "correct": 0,
+    "err": 4,
+    "false": 0,
+    "walks_ok": 0,
+    "walks": 4
+   },
+   "20261202_210509": {
+    "scored": 3,
+    "correct": 0,
+    "err": 4,
+    "false": 0,
+    "walks_ok": 0,
+    "walks": 3
+   },
+   "20261202_212845": {
+    "scored": 5,
+    "correct": 1,
+    "err": 4,
+    "false": 0,
+    "walks_ok": 1,
+    "walks": 5
+   },
+   "20261204_142156": {
+    "scored": 3,
+    "correct": 1,
+    "err": 2,
+    "false": 0,
+    "walks_ok": 0,
+    "walks": 2
+   },
+   "20261204_142307": {
+    "scored": 14,
+    "correct": 11,
+    "err": 6,
+    "false": 2,
+    "walks_ok": 4,
+    "walks": 6
+   },
+   "20261204_143400": {
+    "scored": 14,
+    "correct": 14,
+    "err": 0,
+    "false": 0,
+    "walks_ok": 6,
+    "walks": 6
+   },
+   "20261204_150007": {
+    "scored": 2,
+    "correct": 1,
+    "err": 1,
+    "false": 0,
+    "walks_ok": 0,
+    "walks": 1
+   },
+   "20261207_board_A": {
+    "scored": 16,
+    "correct": 12,
+    "err": 10,
+    "false": 0,
+    "walks_ok": 0,
+    "walks": 4
+   }
+  },
+  "same_score": 2,
+  "grid": {
+   "score": [
+    50,
+    55,
+    60
+   ],
+   "hyst": [
+    4,
+    8,
+    12
+   ],
+   "side_ms": [
+    0,
+    250,
+    500,
+    750
+   ],
+   "min_travel": [
+    10,
+    20,
+    30,
+    40
+   ],
+   "match_dist": [
+    30,
+    40,
+    50,
+    60
+   ]
+  },
+  "n_configs": 576,
+  "n_zero_false": 57
+ }
+}

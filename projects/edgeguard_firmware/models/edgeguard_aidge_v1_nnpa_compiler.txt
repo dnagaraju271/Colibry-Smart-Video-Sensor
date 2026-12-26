@@ -1,0 +1,240 @@
+[34;1m*** INFO: Colibry NPU compiler version: 0.2.1[0m
+[34;1m*** INFO: Running extractor...[0m
+[34;1m*** INFO: ONNX model constraints check passed.[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: stem_conv.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: downsample_dw.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: expand_pw.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: dw_1.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: pw_1.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Add[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: dw_2.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: pw_2.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Add[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: dw_3.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: pw_3.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Add[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: dw_4.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: pw_4.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Add[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: dw_5.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: pw_5.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Add[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: dw_6.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: pw_6.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Add[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: dw_7.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: pw_7.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Add[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: dw_8.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: pw_8.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Add[0m
+[34;1m*** INFO: Found layer: Relu[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: Conv[0m
+[34;1m*** INFO: Found layer: grid_predictions.out[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Found layer: QuantizeLinear[0m
+[34;1m*** INFO: Found layer: DequantizeLinear[0m
+[34;1m*** INFO: Inference requires 7200 data words 8 data buffer.[0m
+[34;1m*** INFO: Parameter sfin=255, offin=0[0m
+[34;1m*** INFO: Configuration scaling_din=4096, offset_din=0[0m
+[34;1m*** INFO: The NNPA model configuration uses 18112 bytes, 1132 words, 2 buffers.[0m
+[34;1m*** INFO: Inference requires 1269976 cycles[0m
+[34;1m*** INFO: Power Consumption (rough estimation, VDD=0.8V): 68.7 uJ per inference[0m
+[34;1m*** INFO: The NNPA model configuration + data fits the Colibry memory constraints[0m
+[34;1m*** INFO: Start Evaluating the NNPA model on VWW Person Classification dataset[0m
+[34;1m*** INFO: Model ID is 0x2529[0m
+[34;1m*** INFO: Writing file edgeguard_aidge_v1_uint8_qdq.onnx.nnpa[0m
+__________________________________________________________________________________________
+Layer name          Weights #      Data #              Cycles #            MACs #              
+==========================================================================================
+stem_conv.relu      192            76800               48012               768000              
+__________________________________________________________________________________________
+downsample_dw.relu  192            19200               12012               192000              
+__________________________________________________________________________________________
+expand_pw.relu      608            38400               38416               652800              
+__________________________________________________________________________________________
+dw_1.relu           896            38400               62416               998400              
+__________________________________________________________________________________________
+pw_1.out            1120           38400               76816               1267200             
+__________________________________________________________________________________________
+relu_1.out          3              38400               4808                76800               
+__________________________________________________________________________________________
+dw_2.relu           896            38400               62416               998400              
+__________________________________________________________________________________________
+pw_2.out            1120           38400               76816               1267200             
+__________________________________________________________________________________________
+relu_2.out          3              38400               4808                76800               
+__________________________________________________________________________________________
+dw_3.relu           896            38400               62416               998400              
+__________________________________________________________________________________________
+pw_3.out            1120           38400               76816               1267200             
+__________________________________________________________________________________________
+relu_3.out          3              38400               4808                76800               
+__________________________________________________________________________________________
+dw_4.relu           896            38400               62416               998400              
+__________________________________________________________________________________________
+pw_4.out            1120           38400               76816               1267200             
+__________________________________________________________________________________________
+relu_4.out          3              38400               4808                76800               
+__________________________________________________________________________________________
+dw_5.relu           896            38400               62416               998400              
+__________________________________________________________________________________________
+pw_5.out            1120           38400               76816               1267200             
+__________________________________________________________________________________________
+relu_5.out          3              38400               4808                76800               
+__________________________________________________________________________________________
+dw_6.relu           896            38400               62416               998400              
+__________________________________________________________________________________________
+pw_6.out            1120           38400               76816               1267200             
+__________________________________________________________________________________________
+relu_6.out          3              38400               4808                76800               
+__________________________________________________________________________________________
+dw_7.relu           896            38400               62416               998400              
+__________________________________________________________________________________________
+pw_7.out            1120           38400               76816               1267200             
+__________________________________________________________________________________________
+relu_7.out          3              38400               4808                76800               
+__________________________________________________________________________________________
+dw_8.relu           896            38400               62416               998400              
+__________________________________________________________________________________________
+pw_8.out            1120           38400               76816               1267200             
+__________________________________________________________________________________________
+relu_8.out          3              38400               4808                76800               
+__________________________________________________________________________________________
+grid_predictions.out175            6000                19210               198000              
+__________________________________________________________________________________________
+                                                                                          
+Total               17319          -                   1269976             20550000            
+__________________________________________________________________________________________

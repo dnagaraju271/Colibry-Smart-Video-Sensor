@@ -1,190 +1,139 @@
-# Colibry Smart Video Sensor
+# EdgeGuard: low-power people counting on the Colibry NPU
 
-An embedded AI project exploring person detection on the ASYGN
-ColibryNPU evaluation platform.
+[![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/release/python-3120/)
+[![Aidge 0.10](https://img.shields.io/badge/Aidge-0.10-0B6E99)](https://eclipse.dev/aidge/)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-## Project Goal
+<p align="center">
+  <img src="docs/media/demo.gif" alt="EdgeGuard counting people crossing a line, live on the Colibry board" width="720">
+</p>
 
-Develop a compact grayscale person-detection pipeline for an embedded
-neural processing unit, targeting a 160 x 128 input resolution and
-investigating the supported model operators and quantization workflow.
+<p align="center"><b><a href="https://github.com/dnagaraju271/Colibry-Smart-Video-Sensor/releases/tag/v1.0">▶ Watch the demo</a></b> (full video, release v1.0)</p>
 
-The intended output is person bounding boxes.
+*Built for the Aidge Challenge 2026 (ASYGN use case).*
 
-## Current Progress
+EdgeGuard counts the people who cross a virtual line, entirely on the
+**Colibry Tiny Evalboard**. The camera takes 160×120 grayscale frames, a 16k-parameter int8
+person detector trained in Keras and quantized and exported with **Aidge** runs on the board's
+NNPA, and the RISC-V core tracks each person and counts IN/OUT line crossings. Only the counts
+leave the board, over Bluetooth Low Energy, to a small web dashboard: no image is ever stored or
+sent. The whole board runs at 15 FPS on **2.2 mW**, measured on battery.
 
-- Prepared a COCO-based person-detection dataset manifest and grayscale 160 x 128 preprocessing workflow.
-- Recovered the original 35,280-byte INT8 TFLite grid detector and verified its actual input/output tensor shapes and quantization metadata.
-- Recompiled that exact TFLite file with Colibry NPU compiler 0.2.1 and reproduced the older project's 14,224-byte NNPA artifact byte-for-byte (model ID `0x3F7B`).
-- Investigated the historical flash deployment recipe and documented its expected sector image hashes.
-- Inspected the SDK camera/ISP path and the project's NNPA board diagnostics.
-- Identified the current FTDI/PyFtdi access issue preventing a fresh read-only flash verification.
+## Results
 
-## Important Limitations
+| Metric | Value |
+|---|---|
+| Frame rate on the board | **15 FPS** |
+| Power, whole board, measured on battery | **2.2 mW** (0.59 mA at 3.7 V) |
+| NNPA memory | **130 kB** of the 640 kB NNPA limit |
+| Inference time on the board | **32.7 ms** |
+| Detection F1, int8, held-out board images (IoU ≥ 0.5) | **0.81** ¹ |
+| Parameters | **16,133** |
 
-Host-side compilation and tensor metadata verification do not demonstrate
-person-detection accuracy or successful inference on the physical ColibryNPU
-board. The current contents of flash sector `0x20000` remain unverified,
-and live camera-to-NNPA inference has not yet been demonstrated.
+¹ Board-calibrated Aidge int8 model (same network and `.nnpa` size, int8 calibration on 128 board-camera
+frames), on 93 held-out board test frames; see
+[`LEGENDARY_TEST.md`](projects/edgeguard_firmware/docs/LEGENDARY_TEST.md). The model submitted to the
+challenge scores 0.74 on the board validation frames.
 
-## Repository Structure
+The frame rate, inference time and power come from the board; the model figures are recomputed by
+the deliverable notebook. Details: [deliverable/ISEP-ISEP-ASYGN/README.md](deliverable/ISEP-ISEP-ASYGN/README.md).
 
-- `scripts/dataset/` — dataset preparation, validation, and audit scripts
-- `dataset/coco_person_1000/manifest.csv` — selected dataset metadata
-- `tests/compiler_smoke/` — compiler smoke-test reports
-- `.gitignore` — excludes generated artifacts and downloaded datasets
+## System
 
-Dataset images and generated model binaries are intentionally excluded
-from version control.
-
-## Next Milestones
-
-1. Resolve PyFtdi USB descriptor/permission access without changing flash.
-2. Read flash sector `0x20000` and compare it with the known backup/replacement hashes.
-3. Confirm the active firmware's NNPA model configuration and runtime input/output sizes.
-4. Establish the camera/ISP configuration that delivers the detector's 160 x 128 grayscale input.
-5. Run controlled physical-board inference and validate output dequantization and grid decoding.
-6. Demonstrate person and empty-scene tests using live camera frames.
-
-## Technology
-
-- Python
-- OpenCV
-- TensorFlow / TensorFlow Lite
-- COCO dataset annotations
-- ASYGN ColibryNPU compiler and SDK
-
-## Status
-
-Research and prototyping. This project has not yet demonstrated
-person detection on the physical evaluation board.
-
-## Train the compact Colibry person detector
-
-The training entry point targets **160 pixels wide × 128 pixels high** in
-grayscale. TensorFlow uses channels-last shape `(N, 128, 160, 1)`; this is the
-same image size, with height listed before width. The training architecture is a
-compact hardware-oriented grid detector, not the original YOLOv8 graph. Cached
-YOLOv8 detections can optionally supplement labels on images already annotated
-with people; known-empty images remain negative.
-
-Review [the person detector training guide](docs/COLIBRY_PERSON_TRAINING.md)
-for dataset format, the pre-training validation command, model outputs, and the
-limits of the validation metrics. Dataset images, teacher caches, and generated
-weights remain outside Git history.
-
-## Run a packed input on the Colibry board
-
-With the reference firmware already running and waiting for an input, send the
-prepacked 160 x 128 input over SPIS without resetting the board or rewriting
-flash. The dedicated dump script saves the complete raw feature map. The following command uses sudo for FTDI access and saves the complete
-raw feature map for later comparison:
-
-```bash
-sudo "$HOME/venvs/colibry-compiler/bin/python" \
-  "$HOME/Colibry-Smart-Video-Sensor/scripts/board/dump_nnpa_featuremap.py" \
-  --sdk-root "$HOME/colibryNPU_SDK" \
-  --input "$HOME/models/colibry_yolo/compression_trial/test_person_input_nnpa_packed.bin" \
-  --output-dump "$HOME/models/colibry_yolo/compression_trial/nnpa_output_featuremap_raw.bin"
+```mermaid
+flowchart LR
+    CAM["Camera<br/>160×120 grayscale"] --> NNPA["NNPA<br/>int8 detector (Aidge)"]
+    NNPA --> TRK["RISC-V<br/>tracker + IN/OUT line"]
+    TRK --> BLE["Bluetooth LE<br/>counts only"]
+    BLE --> WEB["Web dashboard"]
 ```
 
-The script reads live NNPA input and output registers, sends the packed input,
-requests one inference, and saves the complete output feature-map bytes. It
-does not flash or restart the board. Use `--port ftdi://...` only when you
-need to select a specific current FTDI URI. A successful inference confirms
-execution, not person-detection accuracy: a feature-map capture is not a
-decoded person detection. This diagnostic flow is separate from the recovered
-grid-detector artifact documented below; do not treat an older YOLO feature-map
-capture as validation of the recovered `0x3F7B` person detector.
+## Hardware
 
-See [the board inference script](scripts/board/dump_nnpa_featuremap.py).
+- **Board:** ASYGN Colibry Tiny Evalboard: ColibryNPU SoC (RISC-V core + NNPA neural accelerator,
+  640 kB NNPA memory), PAG7920LT grayscale camera, nRF52 Bluetooth LE radio.
+- **Power:** a single battery cell on the board's EXT_VBAT input; the S1 slider switches the
+  whole board.
+- **Host:** any computer with Bluetooth LE runs the receiver and the web dashboard.
 
-## Diagnose NNPA output memory lanes
+<p align="center">
+  <img src="docs/media/board.jpg" alt="The Colibry Tiny Evalboard mounted for a counting test" width="720">
+</p>
 
-The flat output capture had a strong byte-stride pattern, so inspect a larger
-read-only memory window at the current output address before assuming a tensor
-layout. This reads memory only; it does not trigger inference, reset the CPU,
-or write flash. Run it while firmware is idle:
+## Aidge pipeline
 
-```bash
-sudo "$HOME/venvs/colibry-compiler/bin/python" \
-  "$HOME/Colibry-Smart-Video-Sensor/scripts/board/read_nnpa_output_window.py" \
-  --sdk-root "$HOME/colibryNPU_SDK" \
-  --output "$HOME/models/colibry_yolo/compression_trial/nnpa_output_memory_window4.bin"
+1. **Keras training:** a compact grid detector (16,133 parameters) trained on 160×120 grayscale
+   COCO people plus frames recorded with the board's own camera.
+2. **Aidge PTQ int8:** the float32 model is loaded into Aidge and quantized post-training to int8,
+   calibrated on representative images; F1 is checked float32 vs int8 with the Aidge CPU backend.
+3. **`aidge_export_colibry`:** the quantized graph is exported to the `.nnpa` configuration the
+   NNPA runs, together with the output quantization parameters the firmware needs.
+
+The notebook [`EdgeGuard_Aidge.ipynb`](deliverable/ISEP-ISEP-ASYGN/EdgeGuard_Aidge.ipynb) runs
+every step end to end. Our upstream Aidge contribution is described in
+[`aidge_contribution.md`](projects/edgeguard_firmware/docs/aidge_contribution.md).
+
+## Firmware
+
+C firmware for the RISC-V core, on the ColibryNPU SDK
+([`projects/edgeguard_firmware/`](projects/edgeguard_firmware/)):
+
+- camera acquisition and NNPA inference at 15 FPS;
+- output decoding, a background model that drops static false boxes, a multi-person tracker and
+  IN/OUT line counting ([`edgeguard_postproc.c`](projects/edgeguard_firmware/edgeguard_postproc.c),
+  [`eg_bg.c`](projects/edgeguard_firmware/eg_bg.c));
+- a low-power loop: slow idle frame rate, fast wake-up when someone appears, sleep between frames;
+- counts, heartbeat and battery voltage sent over Bluetooth LE;
+- host unit tests (`make test`).
+
+<p align="center">
+  <img src="docs/media/live_detection.jpg" alt="Board camera frame with a detected person, the counting line and the IN/OUT counts at 15 FPS" width="560">
+</p>
+
+## Power measurement
+
+The whole board, powered from its battery, draws **0.59 mA at 3.7 V = 2.2 mW** while counting at
+15 FPS with continuous Bluetooth LE. Method and full breakdown:
+[`docs/POWER.md`](projects/edgeguard_firmware/docs/POWER.md).
+
+<p align="center">
+  <img src="docs/media/power_measurement.jpg" alt="Current measurement of the whole board" width="48%">
+  <img src="docs/media/battery_setup.jpg" alt="The board running on battery" width="48%">
+</p>
+
+## Bluetooth dashboard
+
+The receiver ([`mac_receiver/edgeguard_ble_web.py`](projects/edgeguard_firmware/mac_receiver/edgeguard_ble_web.py))
+listens to the board over Bluetooth LE and serves a local web page with the live IN/OUT counts,
+link quality, board frame rate and battery voltage.
+
+<p align="center">
+  <img src="docs/media/ble_dashboard.png" alt="EdgeGuard Bluetooth web dashboard" width="720">
+</p>
+
+## How to reproduce
+
+Everything needed to rerun the Aidge pipeline, rebuild and flash the firmware and start the
+dashboard is in **[deliverable/ISEP-ISEP-ASYGN/README.md](deliverable/ISEP-ISEP-ASYGN/README.md)**.
+
+## Repository layout
+
+```
+deliverable/ISEP-ISEP-ASYGN/   challenge deliverable: Aidge notebook, model, firmware, receiver
+projects/edgeguard_firmware/   firmware sources, BLE receiver, tools, training, docs
+docs/                          development notes and media (docs/media/)
+scripts/                       dataset preparation and model scripts
+configs/                       configuration files
+tests/                         audits and test reports
 ```
 
-The diagnostic reads four bytes per logical output element as a hypothesis
-and saves the 81,920-byte window. The byte lanes are candidates to inspect, not
-a declaration of the documented output layout.
+## License
 
-## Compare NNPA output with the ONNX reference
+The code in this repository is released under the [MIT License](LICENSE). It does not cover the
+ASYGN ColibryNPU SDK or `colibry-npu` tools (ASYGN's, under their own licence, not included), nor the
+COCO images (their own Flickr licences; COCO annotations under CC BY 4.0).
 
-After saving `nnpa_output_memory_window4.bin`, compare the accelerator feature
-map with ONNX Runtime using the exact same input tensor. The utility reads
-scale and zero-point from the ONNX model's final `DequantizeLinear` node. It
-does not connect to the board, trigger inference, or modify flash. It evaluates
-four candidate byte lanes if the supplied output file is 81,920 bytes:
+## Author
 
-```bash
-"$HOME/venvs/colibry-compiler/bin/python" \
-  "$HOME/Colibry-Smart-Video-Sensor/scripts/board/compare_nnpa_featuremap.py" \
-  --input "$HOME/models/colibry_yolo/compression_trial/test_person_input_nchw_u8.bin" \
-  --raw-output "$HOME/models/colibry_yolo/compression_trial/nnpa_output_memory_window4.bin" \
-  --model "$HOME/models/colibry_yolo/compression_trial/yolov8n_layer4_qdq_conv_add_int8_terminal.onnx"
-```
-
-It reports scale/zero-point, output ranges, and numerical comparison metrics
-for HWC and NCHW flattening. A large discrepancy can indicate input preprocessing,
-quantization, memory-ordering, or compiler/runtime differences; it is not by
-itself proof of a defective accelerator. The comparison environment needs
-`onnxruntime`, `onnx`, and `numpy`.
-
-See [the comparison script](scripts/board/compare_nnpa_featuremap.py).
-
-## Check a YOLO candidate for Colibry
-
-Use the configuration-driven compatibility inspector to examine a model's
-input/output shapes and operator types before attempting NNPA compilation:
-
-```bash
-python3 scripts/model/check_yolo_colibry_compat.py --list-candidates
-python3 scripts/model/check_yolo_colibry_compat.py --model /path/to/yolov8n.onnx --check-compiler
-
-# Run the compiler check too; the log and artifacts go outside the repository.
-python3 scripts/model/check_yolo_colibry_compat.py \
-  --model /path/to/yolov8n.onnx \
-  --run-compiler \
-  --json-report "$HOME/models/colibry_yolo/compiler_test/yolov8n_report.json"
-```
-
-The model can be selected with `--model` or the `COLIBRY_YOLO_MODEL`
-environment variable; no source-code changes are needed for routine model
-selection. Settings are in `configs/yolo_colibry_check.json`. See
-[`docs/YOLO_COLIBRY_COMPATIBILITY.md`](docs/YOLO_COLIBRY_COMPATIBILITY.md)
-for supported file formats, optional inspection packages, reports, and the
-explicit compiler-run safety gate.
-
-A successful structural inspection does not prove NNPA compatibility or
-physical-board inference. The checker does not flash the board.
-
-## Latest detector artifact recovery (2026-11-15)
-
-The original 35,280-byte INT8 detector TFLite was recovered and inspected.
-Its verified input is `[1,128,160,1]` INT8 (scale 1/255, zero-point -128);
-its output is `[1,32,40,5]` INT8 (scale 0.058669433, zero-point 87).
-
-Colibry NPU compiler 0.2.1 reproduced the historical 14,224-byte NNPA artifact
-with model ID `0x3F7B`. The reproduced artifact SHA-256 is
-`fe9897ff4694328b22fb3fc91fba9097ca353a18365c197f196011ed14be9fd2`.
-A different NNPA file in the current working clone has a different hash and
-must not be assumed identical.
-
-The historical flash deployment recipe targets sector 2 at `0x20000`, but
-the current flash contents have not been independently verified. Ubuntu sees
-the FTDI USB bridge (`0403:6043`), while PyFtdi currently fails on USB string
-descriptor access. No flash erase or programming was performed during the
-2026-11-15 verification attempt.
-
-See [the detector artifact recovery and board deployment audit](docs/DETECTOR_ARTIFACT_RECOVERY_2026-11-15.md)
-and [the detailed development progress](docs/DEVELOPMENT_PROGRESS.md).
-
+**Dharavath Nagaraju**
+[GitHub](https://github.com/dnagaraju271) · [LinkedIn](https://www.linkedin.com/in/dnagaraju)

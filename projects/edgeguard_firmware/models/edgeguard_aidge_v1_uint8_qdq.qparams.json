@@ -1,0 +1,151 @@
+{
+ "aidge": "0.11.2",
+ "calibration_images": 64,
+ "clipping": "max",
+ "activations": "uint8 + zero point",
+ "weights": "int8 per-tensor",
+ "output_scale": 0.09252484686672839,
+ "output_zero_point": 181,
+ "input_scale": 0.00392156862745098,
+ "input_zero_point": 0,
+ "tensors": {
+  "input": {
+   "scale": 0.00392156862745098,
+   "zero_point": 0
+  },
+  "downsample_dw.relu": {
+   "scale": 0.007202539639320063,
+   "zero_point": 0
+  },
+  "pw_1.out": {
+   "scale": 0.017761184781076113,
+   "zero_point": 115
+  },
+  "pw_2.out": {
+   "scale": 0.026238662084031077,
+   "zero_point": 128
+  },
+  "pw_3.out": {
+   "scale": 0.01987639181869144,
+   "zero_point": 51
+  },
+  "pw_4.out": {
+   "scale": 0.025557852131608487,
+   "zero_point": 96
+  },
+  "pw_5.out": {
+   "scale": 0.03185341921442462,
+   "zero_point": 99
+  },
+  "pw_6.out": {
+   "scale": 0.047849381824700804,
+   "zero_point": 109
+  },
+  "pw_7.out": {
+   "scale": 0.049895967472699566,
+   "zero_point": 104
+  },
+  "pw_8.out": {
+   "scale": 0.08765881548132395,
+   "zero_point": 137
+  },
+  "stem_conv.relu": {
+   "scale": 0.0185326811164489,
+   "zero_point": 0
+  },
+  "expand_pw.relu": {
+   "scale": 0.0097180765560852,
+   "zero_point": 0
+  },
+  "dw_1.relu": {
+   "scale": 0.010596756332137735,
+   "zero_point": 0
+  },
+  "relu_1.out": {
+   "scale": 0.013032205990817036,
+   "zero_point": 0
+  },
+  "dw_2.relu": {
+   "scale": 0.015472658605006356,
+   "zero_point": 0
+  },
+  "relu_2.out": {
+   "scale": 0.015867122536907165,
+   "zero_point": 0
+  },
+  "dw_3.relu": {
+   "scale": 0.009517751453613322,
+   "zero_point": 0
+  },
+  "relu_3.out": {
+   "scale": 0.015927144647778606,
+   "zero_point": 0
+  },
+  "dw_4.relu": {
+   "scale": 0.012837486895938678,
+   "zero_point": 0
+  },
+  "relu_4.out": {
+   "scale": 0.015523786486543017,
+   "zero_point": 0
+  },
+  "dw_5.relu": {
+   "scale": 0.019084053251994842,
+   "zero_point": 0
+  },
+  "relu_5.out": {
+   "scale": 0.027319224695659814,
+   "zero_point": 0
+  },
+  "dw_6.relu": {
+   "scale": 0.025261563210943853,
+   "zero_point": 0
+  },
+  "relu_6.out": {
+   "scale": 0.027808976725357346,
+   "zero_point": 0
+  },
+  "dw_7.relu": {
+   "scale": 0.021767512510583408,
+   "zero_point": 0
+  },
+  "relu_7.out": {
+   "scale": 0.03858961449167617,
+   "zero_point": 0
+  },
+  "dw_8.relu": {
+   "scale": 0.0727434707397043,
+   "zero_point": 0
+  },
+  "relu_8.out": {
+   "scale": 0.051774728789642795,
+   "zero_point": 0
+  },
+  "grid_predictions.out": {
+   "scale": 0.09252484686672839,
+   "zero_point": 181
+  }
+ },
+ "weight_scales": {
+  "stem_conv_weight": 0.009162450701112166,
+  "downsample_dw_weight": 0.005773699624721859,
+  "expand_pw_weight": 0.012518929254849973,
+  "dw_1_weight": 0.004110113358627271,
+  "pw_1_weight": 0.007287372050388459,
+  "dw_2_weight": 0.004371717676265554,
+  "pw_2_weight": 0.007768650314362674,
+  "dw_3_weight": 0.004300898006713328,
+  "pw_3_weight": 0.008767610624761155,
+  "dw_4_weight": 0.005343271958323522,
+  "pw_4_weight": 0.007027725500919536,
+  "dw_5_weight": 0.003501747721347314,
+  "pw_5_weight": 0.006812432939593504,
+  "dw_6_weight": 0.004681313056310405,
+  "pw_6_weight": 0.00810548709665969,
+  "dw_7_weight": 0.00417328214287238,
+  "pw_7_weight": 0.009470326582194887,
+  "dw_8_weight": 0.004549728499172751,
+  "pw_8_weight": 0.007400031932510842,
+  "grid_predictions_weight": 0.003770197879010567
+ }
+}

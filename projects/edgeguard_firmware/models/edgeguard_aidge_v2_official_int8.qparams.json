@@ -1,0 +1,7 @@
+{
+ "output_scale": 0.1355832815170288,
+ "output_zero_point": 128,
+ "note": "NNPA output byte = int8 + 128 (last Conv has no ReLU: zero point 128 in aidge_export_colibry operators/Conv.py); real = (byte - 128) * output_scale",
+ "input": "float pixel/255, int8 scale 1/127; compiler sfin 255 -> scaling_din 2040, offset_din 257",
+ "calibration_images": 64
+}

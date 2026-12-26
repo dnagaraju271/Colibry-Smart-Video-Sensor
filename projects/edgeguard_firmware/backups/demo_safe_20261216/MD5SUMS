@@ -1,0 +1,4 @@
+0b2c7eae4c4791b9c55409c0e9ecbea8  edgeguard_lp5.bin
+be783dd2b564207a108e7d649bf7ad11  edgeguard_v2_uint8.tflite.nnpa
+8b5a625d79feb04275741bd079c18226  edgeguard_v2_uint8.tflite
+cbd6f9ff4f8bb6fb5ced5b3c58e0c108  model_params.h

@@ -1,0 +1,12 @@
+*** INFO: Running extractor...
+*** INFO: The layers supported for Colibry are: Pointwise & Depthwise Convolution , Dense , BatchNormalization, Linear/ReLU Activation, Average/Max/GlobalAverage Pooling , Add layers
+*** INFO: Inference requires 7200 data words 8 data buffer.
+*** INFO: Parameter sfin=255, offin=0
+*** INFO: Configuration scaling_din=2040, offset_din=257
+*** INFO: The NNPA model configuration uses 18112 bytes, 1132 words, 2 buffers.
+*** INFO: Inference requires 1269976 cycles
+*** INFO: Power Consumption (rough estimation, VDD=0.8V): 68.7 uJ per inference
+*** INFO: The NNPA model configuation + data fits the Colibry memory constraints
+*** INFO: Start Evaluating the NNPA model on VWW Person Classification dataset
+*** INFO: Model ID is 0xC718
+*** INFO: Writing file /home/nagaraju/edgeguard_data/aidge_work/v3eval/v2_board128_export/dnn/aidge_model_bitstream.nnpa

@@ -1,0 +1,75 @@
+From f1186a61424891e4200dced1161fc5b69c5e5238 Mon Sep 17 00:00:00 2001
+From: Nagaraju Dharavath <234159984+dnagaraju271@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 15:37:48 +0100
+Subject: [PATCH] docs(examples): fix links to 30_bike_vision, add tips for
+ exporting your own model
+
+- examples/README.md linked ./30_bike_detector, but the example folder is
+  30_bike_vision: the three links were broken.
+- New section 'Exporting your own model: tips': input range [-1, 1] (and what
+  happens with [0, 1] inputs: 7-bit NNPA input scaler), applying the input
+  scaling when the camera feeds the NNPA, forward pass before
+  fuse_to_metaop, ONNX Identity nodes, np.array vs np.asarray on outputs.
+---
+ examples/README.md | 30 +++++++++++++++++++++++++++---
+ 1 file changed, 27 insertions(+), 3 deletions(-)
+
+diff --git a/examples/README.md b/examples/README.md
+index 7087a7b..f700bac 100644
+--- a/examples/README.md
++++ b/examples/README.md
+@@ -15,7 +15,7 @@ The models and datasets used in these examples are available on Hugging Face:
+ | --- | --- | --- | --- |
+ | [`10_hello_world`](./10_hello_world) | Minimal example demonstrating the basic Colibry export workflow | Basic inference / export | First-time users |
+ | [`20_lenet_mnist`](./20_lenet_mnist) | LeNet model trained on MNIST and exported to Colibry | Image classification | Understanding a complete classification workflow |
+-| [`30_bike_detector`](./30_bike_detector) | Bicycle detection model exported and deployed on Colibry | Object detection | End-to-end vision deployment |
++| [`30_bike_vision`](./30_bike_vision) | Bicycle detection model exported and deployed on Colibry | Object detection | End-to-end vision deployment |
+ 
+ ---
+ 
+@@ -52,9 +52,9 @@ This example is a good starting point for understanding how standard image class
+ 
+ ---
+ 
+-## `30_bike_detector`
++## `30_bike_vision`
+ 
+-The [`30_bike_detector`](./30_bike_detector) example demonstrates a complete computer-vision application using a trained bicycle detection model.
++The [`30_bike_vision`](./30_bike_vision) example demonstrates a complete computer-vision application using a trained bicycle detection model.
+ 
+ Unlike the classification example, the model produces spatial predictions that must be decoded to obtain the detected bicycle position.
+ 
+@@ -102,6 +102,30 @@ Colibry export
+ 
+ 
+ 
++
++---
++
++## Exporting your own model: tips
++
++These points are implicit in the examples; they matter as soon as you export a model of your own.
++
++- **Normalise the input to [-1, 1].** The INT8 quantization assumes it, as in `30_bike_vision`
++  (`image / 127.5 - 1.0`, then `round(x * 127)` for the int8 input). For an 8-bit camera pixel `p`
++  this gives `p - 128`: all 8 bits reach the first layer. A model trained on `p / 255` (range [0, 1])
++  still exports, but the compiler then configures the NNPA raw-input scaler as
++  `scaling_din=2040, offset_din=257` (about `128 + p/2`, see the export log), so only 7 bits of the
++  pixel are used.
++- **Feeding the NNPA from the camera.** The generated `main.cpp` writes already-quantized input
++  data. If your application lets the camera interface write the frame into the NNPA input instead,
++  it must apply the model's input scaling itself (the `RD_INPUT_SCALING` / `RD_INPUT_OFFSET` values
++  of the bitstream, written to `INPUT_DATA_RESCALE`), unless that scaling is the identity.
++- **Run one forward pass before `fuse_to_metaop(graph, "@NNPA")`.** The memory manager of the
++  export needs the tensor dimensions; the examples do this before exporting.
++- **ONNX `Identity` nodes** have no Colibry export kernel: remove them (connect their input to
++  their consumers) before `aidge_onnx.load_onnx`.
++- **Several forward passes in a loop:** copy the output with `np.array(...)`. `np.asarray(...)`
++  returns a view of Aidge's output buffer, which the next forward pass overwrites.
++
+ ---
+ 
+ ## Running the generated firmware
+-- 
+2.43.0
+

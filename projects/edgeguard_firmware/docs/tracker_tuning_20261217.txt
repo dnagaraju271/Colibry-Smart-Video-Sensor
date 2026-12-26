@@ -1,0 +1,40 @@
+20261202_205212: 2 fps, 5 covered scored phases, 667 frames, 1 boot segment(s), 5 scored phases
+20261202_210509: 2 fps, 4 covered scored phases, 949 frames, 1 boot segment(s), 4 scored phases
+20261202_212845: 2 fps, 6 covered scored phases, 1086 frames, 1 boot segment(s), 6 scored phases
+20261204_142156: 2 fps, 4 covered scored phases, 559 frames, 1 boot segment(s), 4 scored phases
+20261204_142307: 2 fps, 15 covered scored phases, 5140 frames, 1 boot segment(s), 15 scored phases
+20261204_143400: 2 fps, 15 covered scored phases, 11067 frames, 1 boot segment(s), 15 scored phases
+20261204_150007: 2 fps, 3 covered scored phases, 16382 frames, 1 boot segment(s), 3 scored phases
+20261207_board_A: 8 fps, 16 covered scored phases, 28018 frames, 7 boot segment(s), 26 scored phases
+
+BASELINE (current app_config.h): phases correct 39/61, walks correct 11/31, count error 35, false counts in empty/wait/sit phases 3
+  20261202_205212: 0/4 phases, walks 0/4, false 0 | whole log: replay in/out 4/2, board 4/3
+  20261202_210509: 0/3 phases, walks 0/3, false 0 | whole log: replay in/out 3/2, board 4/4
+  20261202_212845: 1/5 phases, walks 1/5, false 0 | whole log: replay in/out 6/4, board 2/3
+  20261204_142156: 1/3 phases, walks 0/2, false 0 | whole log: replay in/out 1/1, board 1/1
+  20261204_142307: 10/14 phases, walks 4/6, false 3 | whole log: replay in/out 15/18, board 8/8
+  20261204_143400: 14/14 phases, walks 6/6, false 0 | whole log: replay in/out 14/11, board 7/9
+  20261204_150007: 1/2 phases, walks 0/1, false 0 | whole log: replay in/out 9/14, board 8/6
+  20261207_board_A: 12/16 phases, walks 0/4, false 0 | whole log: replay in/out 4/4, board 4/4
+
+BEST of 576 (0 with zero false counts: none, so fewest false counts first; 2 reach the same score):
+   {'score': 55, 'hyst': 12, 'side_ms': 750, 'min_travel': 20, 'match_dist': 30} 
+   phases correct 40/61, walks correct 11/31, count error 31, false counts in empty/wait/sit phases 2
+  20261202_205212: 0/4 phases, walks 0/4, false 0
+  20261202_210509: 0/3 phases, walks 0/3, false 0
+  20261202_212845: 1/5 phases, walks 1/5, false 0
+  20261204_142156: 1/3 phases, walks 0/2, false 0
+  20261204_142307: 11/14 phases, walks 4/6, false 2
+  20261204_143400: 14/14 phases, walks 6/6, false 0
+  20261204_150007: 1/2 phases, walks 0/1, false 0
+  20261207_board_A: 12/16 phases, walks 0/4, false 0
+
+Top 8:
+   {'score': 55, 'hyst': 12, 'side_ms': 750, 'min_travel': 20, 'match_dist': 30} correct 40 err 31 false 2
+   {'score': 55, 'hyst': 12, 'side_ms': 750, 'min_travel': 10, 'match_dist': 30} correct 40 err 31 false 2
+   {'score': 55, 'hyst': 12, 'side_ms': 750, 'min_travel': 30, 'match_dist': 30} correct 40 err 32 false 2
+   {'score': 55, 'hyst': 12, 'side_ms': 750, 'min_travel': 20, 'match_dist': 40} correct 40 err 32 false 2
+   {'score': 55, 'hyst': 12, 'side_ms': 750, 'min_travel': 10, 'match_dist': 40} correct 40 err 32 false 2
+   {'score': 55, 'hyst': 12, 'side_ms': 750, 'min_travel': 20, 'match_dist': 50} correct 40 err 33 false 2
+   {'score': 55, 'hyst': 12, 'side_ms': 750, 'min_travel': 10, 'match_dist': 50} correct 40 err 33 false 2
+   {'score': 55, 'hyst': 12, 'side_ms': 750, 'min_travel': 20, 'match_dist': 60} correct 40 err 34 false 2

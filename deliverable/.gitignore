@@ -1,0 +1,10 @@
+# The repository ignores model files by default (*.keras, *.onnx, *.nnpa): the deliverable ships its own.
+!ISEP-ISEP-ASYGN/model/*.keras
+!ISEP-ISEP-ASYGN/firmware/bin/*.nnpa
+# Written by the notebook / build / packaging, not part of the deliverable
+ISEP-ISEP-ASYGN/outputs/
+ISEP-ISEP-ASYGN/firmware/build/
+ISEP-ISEP-ASYGN/.venv/
+ISEP-ISEP-ASYGN/.ipynb_checkpoints/
+ISEP-ISEP-ASYGN/mac_receiver/*.csv
+*.zip

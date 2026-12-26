@@ -1,0 +1,273 @@
+{
+ "time": "2026-12-04 14:06:26",
+ "spis": {
+  "best": {
+   "freq": 15000000.0,
+   "chunk": 8,
+   "seconds": 0.6403304169998592
+  },
+  "rows": [
+   {
+    "freq": 10000000.0,
+    "chunk": 4,
+    "seconds": 1.3310022970001683,
+    "ok": true,
+    "note": "SDK chunk (reference)"
+   },
+   {
+    "freq": 10000000.0,
+    "chunk": 8,
+    "seconds": 0.640973669999994,
+    "ok": true
+   },
+   {
+    "freq": 15000000.0,
+    "chunk": 4,
+    "seconds": 1.2833911390000594,
+    "ok": true
+   },
+   {
+    "freq": 15000000.0,
+    "chunk": 8,
+    "seconds": 0.6403304169998592,
+    "ok": true
+   },
+   {
+    "freq": 20000000.0,
+    "chunk": 4,
+    "seconds": 1.2857407469998634,
+    "ok": true
+   },
+   {
+    "freq": 20000000.0,
+    "chunk": 8,
+    "seconds": 0.6468513019999591,
+    "ok": true
+   },
+   {
+    "freq": 30000000.0,
+    "chunk": 4,
+    "seconds": 1.3160448679998353,
+    "ok": true
+   },
+   {
+    "freq": 30000000.0,
+    "chunk": 8,
+    "seconds": 0.6460361360000206,
+    "ok": true
+   }
+  ]
+ },
+ "fps": [
+  {
+   "fps": 2,
+   "ack": "EG_FPS_SET 2 static=10 mis\u0000.YYO&aF 1864 dets=0 visible=0 in=0 out=0 total=0",
+   "preview_off": {
+    "f_lines": 40,
+    "board_fps": 1.97,
+    "cam_missed": 0,
+    "skipped": 0,
+    "ovf": 0,
+    "sizeerr": 0,
+    "late": 0,
+    "frames_counted": 30,
+    "mean": 130.5,
+    "top": 130.0,
+    "mid": 142.0,
+    "bot": 84.5,
+    "skip_lines": 0
+   },
+   "preview_on": {
+    "f_lines": 20,
+    "board_fps": 1.97,
+    "cam_missed": 0,
+    "skipped": 0,
+    "ovf": 0,
+    "sizeerr": 0,
+    "late": 0,
+    "frames_counted": 10,
+    "mean": 132.0,
+    "top": 131.5,
+    "mid": 144.0,
+    "bot": 86.0,
+    "skip_lines": 0,
+    "preview_fps": 0.98,
+    "preview_frames_skipped_by_pc": 9,
+    "png_mean": 131.2,
+    "png_top_mid_bot": [
+     132.3,
+     145.1,
+     87.4
+    ]
+   }
+  },
+  {
+   "fps": 4,
+   "ack": "EG_FPS_SET 4 static=20 mis\u0000.\u0016V2R~F 1933 dets=0 visible=0 in=0 out=0 total=0",
+   "preview_off": {
+    "f_lines": 79,
+    "board_fps": 3.93,
+    "cam_missed": 0,
+    "skipped": 0,
+    "ovf": 0,
+    "sizeerr": 0,
+    "late": 0,
+    "frames_counted": 70,
+    "mean": 133.0,
+    "top": 131.0,
+    "mid": 145.0,
+    "bot": 86.0,
+    "skip_lines": 0
+   },
+   "preview_on": {
+    "f_lines": 42,
+    "board_fps": 3.95,
+    "cam_missed": 0,
+    "skipped": 0,
+    "ovf": 0,
+    "sizeerr": 0,
+    "late": 0,
+    "frames_counted": 30,
+    "mean": 133.0,
+    "top": 131.0,
+    "mid": 145.0,
+    "bot": 93.5,
+    "skip_lines": 0,
+    "preview_fps": 1.31,
+    "preview_frames_skipped_by_pc": 26,
+    "png_mean": 118.9,
+    "png_top_mid_bot": [
+     133.0,
+     130.3,
+     62.1
+    ]
+   }
+  },
+  {
+   "fps": 5,
+   "ack": "EG_FPS_SET 5 static=25 mis\u0000.YYON\u0005F 2071 dets=0 visible=0 in=0 out=1 total=1",
+   "preview_off": {
+    "f_lines": 99,
+    "board_fps": 4.91,
+    "cam_missed": 0,
+    "skipped": 0,
+    "ovf": 0,
+    "sizeerr": 0,
+    "late": 0,
+    "frames_counted": 80,
+    "mean": 133.0,
+    "top": 135.0,
+    "mid": 151.0,
+    "bot": 73.0,
+    "skip_lines": 0
+   },
+   "preview_on": {
+    "f_lines": 52,
+    "board_fps": 4.92,
+    "cam_missed": 0,
+    "skipped": 0,
+    "ovf": 0,
+    "sizeerr": 0,
+    "late": 0,
+    "frames_counted": 50,
+    "mean": 133.0,
+    "top": 133.0,
+    "mid": 151.0,
+    "bot": 73.0,
+    "skip_lines": 0,
+    "preview_fps": 1.23,
+    "preview_frames_skipped_by_pc": 36,
+    "png_mean": 131.6,
+    "png_top_mid_bot": [
+     133.3,
+     152.3,
+     74.8
+    ]
+   }
+  },
+  {
+   "fps": 6,
+   "ack": "EG_FPS_SET 6 static=30 mis\u0000.\u0016VJR~F 2243 dets=0 visible=0 in=0 out=1 total=1",
+   "preview_off": {
+    "f_lines": 118,
+    "board_fps": 5.9,
+    "cam_missed": 0,
+    "skipped": 0,
+    "ovf": 0,
+    "sizeerr": 0,
+    "late": 0,
+    "frames_counted": 110,
+    "mean": 132.0,
+    "top": 131.0,
+    "mid": 151.0,
+    "bot": 74.0,
+    "skip_lines": 0
+   },
+   "preview_on": {
+    "f_lines": 59,
+    "board_fps": 5.9,
+    "cam_missed": 0,
+    "skipped": 0,
+    "ovf": 0,
+    "sizeerr": 0,
+    "late": 0,
+    "frames_counted": 50,
+    "mean": 131.0,
+    "top": 130.0,
+    "mid": 150.0,
+    "bot": 73.5,
+    "skip_lines": 0,
+    "preview_fps": 1.2,
+    "preview_frames_skipped_by_pc": 43,
+    "png_mean": 129.5,
+    "png_top_mid_bot": [
+     129.4,
+     150.8,
+     74.4
+    ]
+   }
+  },
+  {
+   "fps": 8,
+   "ack": null,
+   "preview_off": {
+    "f_lines": 118,
+    "board_fps": 5.9,
+    "cam_missed": 0,
+    "skipped": 0,
+    "ovf": 0,
+    "sizeerr": 0,
+    "late": 0,
+    "frames_counted": 110,
+    "mean": 122.0,
+    "top": 110.5,
+    "mid": 141.0,
+    "bot": 77.0,
+    "skip_lines": 0
+   },
+   "preview_on": {
+    "f_lines": 60,
+    "board_fps": 5.9,
+    "cam_missed": 0,
+    "skipped": 0,
+    "ovf": 0,
+    "sizeerr": 0,
+    "late": 0,
+    "frames_counted": 50,
+    "mean": 121.0,
+    "top": 108.0,
+    "mid": 140.0,
+    "bot": 77.5,
+    "skip_lines": 0,
+    "preview_fps": 1.18,
+    "preview_frames_skipped_by_pc": 44,
+    "png_mean": 120.0,
+    "png_top_mid_bot": [
+     108.8,
+     141.0,
+     78.3
+    ]
+   }
+  }
+ ]
+}
