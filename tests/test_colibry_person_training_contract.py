@@ -29,14 +29,14 @@ def module_integer(name: str) -> int:
 
 
 class ColibryPersonTrainingContractTests(unittest.TestCase):
-    def test_target_resolution_is_160_wide_by_128_high(self) -> None:
+    def test_target_resolution_is_160_wide_by_120_high(self) -> None:
         self.assertEqual(module_integer("IMAGE_WIDTH"), 160)
-        self.assertEqual(module_integer("IMAGE_HEIGHT"), 128)
+        self.assertEqual(module_integer("IMAGE_HEIGHT"), 120)
         self.assertEqual(module_integer("INPUT_CHANNELS"), 1)
 
     def test_grid_matches_stride_four_feature_map(self) -> None:
         self.assertEqual(module_integer("GRID_COLS"), 40)
-        self.assertEqual(module_integer("GRID_ROWS"), 32)
+        self.assertEqual(module_integer("GRID_ROWS"), 30)
         self.assertEqual(module_integer("VALUES_PER_CELL"), 5)
 
     def test_keras_input_uses_height_width_channel_order(self) -> None:
