@@ -56,6 +56,10 @@ flowchart LR
   whole board.
 - **Host:** any computer with Bluetooth LE runs the receiver and the web dashboard.
 
+<p align="center">
+  <img src="docs/media/board.jpg" alt="The Colibry Tiny Evalboard mounted for a counting test" width="720">
+</p>
+
 ## Aidge pipeline
 
 1. **Keras training:** a compact grid detector (16,133 parameters) trained on 160×120 grayscale
@@ -81,6 +85,10 @@ C firmware for the RISC-V core, on the ColibryNPU SDK
 - a low-power loop: slow idle frame rate, fast wake-up when someone appears, sleep between frames;
 - counts, heartbeat and battery voltage sent over Bluetooth LE;
 - host unit tests (`make test`).
+
+<p align="center">
+  <img src="docs/media/live_detection.jpg" alt="Board camera frame with a detected person, the counting line and the IN/OUT counts at 15 FPS" width="560">
+</p>
 
 ## Power measurement
 
